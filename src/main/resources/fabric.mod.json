@@ -1,0 +1,46 @@
+{
+	"schemaVersion": 1,
+	"id": "lazyballer",
+	"version": "${version}",
+	"name": "LazyBaller",
+	"description": "Too lazy to warp home? Detecting incoming visitors on key press or instant auto-warping home.\nType /lazyballer in-game to access the settings menu and configure custom keys and options. \nTell me your suggestions on discord!",
+	"authors": [
+		"Odba"
+	],
+	"contact": {
+		"homepage": "https://modrinth.com/mod/lazyballer",
+		"sources": "https://github.com/odba-dev/LazyBaller",
+		"issues": "https://github.com/odba-dev/LazyBaller/issues"
+	},
+	"license": "GNU General Public License v3.0",
+	"icon": "assets/lazyballer/icon.png",
+	"environment": "client",
+	"entrypoints": {
+		"main": [
+			"com.odba.lazyballer.LazyBaller"
+		],
+		"client": [
+			"com.odba.lazyballer.LazyBallerClient"
+		],
+		"fabric-datagen": [
+			"com.odba.lazyballer.LazyBallerDataGenerator"
+		]
+	},
+	"mixins": [
+		"lazyballer.mixins.json"
+	],
+	"depends": {
+		"fabricloader": ">=0.18.4",
+		"minecraft": "~1.21.10",
+		"java": ">=21",
+		"fabric-api": "*"
+	},
+	"custom": {
+		"modmenu": {
+			"links": {
+				"modmenu.discord": "https://discord.gg/TwXGM8U52S",
+				"modmenu.modrinth": "https://modrinth.com/mod/lazyballer"
+			}
+		}
+	}
+}

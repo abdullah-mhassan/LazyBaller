@@ -18,6 +18,9 @@
 	"entrypoints": {
 		"client": [
 			"com.odba.lazyballer.LazyBallerClient"
+		],
+		"modmenu": [
+			"com.odba.lazyballer.compat.ModMenuIntegration"
 		]
 	},
 	"depends": {

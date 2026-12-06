@@ -3,7 +3,6 @@ package com.odba.lazyballer.gui;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.odba.lazyballer.LazyBallerClient;
 import com.odba.lazyballer.config.LazyBallerConfig;
-import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -77,31 +76,19 @@ public class LazyBallerConfigScreen extends Screen {
     @Override
     public boolean keyPressed(KeyEvent event) {
         if (bindingAcceptKey || bindingDeclineKey) {
-            InputConstants.Key pressedKey = InputConstants.getKey(event);
-            if (pressedKey.equals(InputConstants.UNKNOWN)) {
-                return true;
-            }
-
+            InputConstants.Key pressed = InputConstants.getKey(event);
             InputConstants.Key escapeKey = InputConstants.getKey("key.keyboard.escape");
-            if (!pressedKey.equals(escapeKey)) {
+            if (!pressed.equals(escapeKey) && !pressed.equals(InputConstants.UNKNOWN)) {
                 KeyMapping acceptKey = LazyBallerClient.getAcceptKey();
                 KeyMapping declineKey = LazyBallerClient.getDeclineKey();
                 if (acceptKey != null && declineKey != null) {
-                    if (bindingAcceptKey) {
-                        InputConstants.Key previousAccept = KeyMappingHelper.getBoundKeyOf(acceptKey);
-                        InputConstants.Key currentDecline = KeyMappingHelper.getBoundKeyOf(declineKey);
-                        if (pressedKey.equals(currentDecline)) {
-                            declineKey.setKey(previousAccept);
-                        }
-                        acceptKey.setKey(pressedKey);
-                    } else {
-                        InputConstants.Key previousDecline = KeyMappingHelper.getBoundKeyOf(declineKey);
-                        InputConstants.Key currentAccept = KeyMappingHelper.getBoundKeyOf(acceptKey);
-                        if (pressedKey.equals(currentAccept)) {
-                            acceptKey.setKey(previousDecline);
-                        }
-                        declineKey.setKey(pressedKey);
+                    KeyMapping target = bindingAcceptKey ? acceptKey : declineKey;
+                    KeyMapping other = bindingAcceptKey ? declineKey : acceptKey;
+                    if (other.matches(pressed)) {
+                        InputConstants.Key previous = InputConstants.getKey(target.saveString());
+                        other.setKey(previous);
                     }
+                    target.setKey(pressed);
                     KeyMapping.resetMapping();
                     if (this.minecraft != null && this.minecraft.options != null) {
                         this.minecraft.options.save();
@@ -127,9 +114,22 @@ public class LazyBallerConfigScreen extends Screen {
 
     @Override
     public void onClose() {
-        LazyBallerConfig.save();
-        if (this.minecraft != null) {
+        persistSettings();
+        if (this.minecraft != null && this.minecraft.gui != null) {
             this.minecraft.gui.setScreen(this.parent);
+        }
+    }
+
+    @Override
+    public void removed() {
+        super.removed();
+        persistSettings();
+    }
+
+    private void persistSettings() {
+        LazyBallerConfig.save();
+        if (!config.enabled) {
+            LazyBallerClient.clearActivePrompt(this.minecraft);
         }
     }
 

@@ -11,7 +11,7 @@
 [![Build](https://img.shields.io/github/actions/workflow/status/abdullah-mhassan/LazyBaller/build.yml?branch=main&style=flat-square&label=Build)](https://github.com/abdullah-mhassan/LazyBaller/actions/workflows/build.yml)
 [![License](https://img.shields.io/github/license/abdullah-mhassan/LazyBaller?style=flat-square&color=blue)](LICENSE)
 [![Modrinth](https://img.shields.io/badge/Modrinth-LazyBaller-00AF5C?style=flat-square&logo=modrinth&logoColor=white)](https://modrinth.com/mod/lazyballer)
-[![Discord](https://img.shields.io/discord/1079361817366110298?style=flat-square&color=5865F2&logo=discord&logoColor=white&label=Discord)](https://discord.gg/TwXGM8U52S)
+[![Discord](https://img.shields.io/discord/1484830725277614100?style=flat-square&color=5865F2&logo=discord&logoColor=white&label=Discord)](https://discord.gg/TwXGM8U52S)
 
 </div>
 

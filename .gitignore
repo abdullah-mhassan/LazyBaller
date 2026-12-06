@@ -39,5 +39,9 @@ replay_*.log
 *.hprof
 *.jfr
 
+# logs
+
+logs/
+
 # superpowers worktrees
 .worktrees/

@@ -1,31 +1,69 @@
-<h1 align="center">LazyBaller</h1>
+<div align="center">
 
-<p align="center">
-  <i>Too lazy to type <code>/warp home</code> every time someone visits?</i><br>
-  <i>Yeah… same. That’s why LazyBaller exists.</i>
-</p>
+# LazyBaller
 
-LazyBaller is a client-side Fabric mod for **Minecraft 26.2+** (including **26.3+**) that alerts you when someone visits your island and lets you warp home or ignore the visitor with a single explicit key press — keeping everything Hypixel-safe with no automatic warping.
+*Too lazy to type `/warp home` every time someone visits?*
+*Yeah… same. That's why LazyBaller exists.*
 
-## ✨ What it does
-* **On Key Press visitor detection** — watches incoming system messages for visitor notifications (with strict validation to prevent chat spoofing), without Instant Warp
-* **Clear HUD & chat prompts** — displays a 10-second title/subtitle and chat prompt showing your current keybinds
-* **One-press actions** — press **Accept Visitor Warp** (default `F6`) to run `/warp home`, or **Ignore Visitor** (default `F7`) to dismiss the prompt
-* **In-game settings screen** — toggle the mod on/off and rebind keys directly in-game
+[![Minecraft 26.2+](https://img.shields.io/badge/Minecraft-26.2%2B-3C8527?style=flat-square)](#installation--requirements)
+[![Fabric Loader](https://img.shields.io/badge/Loader-Fabric-DBD0B4?style=flat-square)](#installation--requirements)
+[![Java 25+](https://img.shields.io/badge/Java-25%2B-ED8B00?style=flat-square)](#installation--requirements)
+[![Build](https://img.shields.io/github/actions/workflow/status/abdullah-mhassan/LazyBaller/build.yml?branch=main&style=flat-square&label=Build)](https://github.com/abdullah-mhassan/LazyBaller/actions/workflows/build.yml)
+[![License](https://img.shields.io/github/license/abdullah-mhassan/LazyBaller?style=flat-square&color=blue)](LICENSE)
+[![Modrinth](https://img.shields.io/badge/Modrinth-LazyBaller-00AF5C?style=flat-square&logo=modrinth&logoColor=white)](https://modrinth.com/mod/lazyballer)
+[![Discord](https://img.shields.io/discord/1079361817366110298?style=flat-square&color=5865F2&logo=discord&logoColor=white&label=Discord)](https://discord.gg/TwXGM8U52S)
 
-## ⚙️ Configuration
-* Run `/lazyballer` in-game to open the settings screen
-* Rebind keys in Minecraft under **Options → Controls → Key Binds** (`LazyBaller` category)
-* Optionally open the config screen from the Mods list via **Mod Menu** (`>=20.0.0`)
+</div>
 
-## 📦 Requirements
-* **Minecraft:** `26.2+` (verified on `26.2` and `26.3`)
-* **Fabric Loader:** `>=0.19.3`
-* **Fabric API**
-* **Java:** `25+`
-* **Mod Menu:** `>=20.0.0` *(optional)*
+**LazyBaller** is a lightweight, client-side Fabric mod for **Hypixel SkyBlock** on **Minecraft 26.2+** (including **26.3+**). When someone visits your island, it displays a clear HUD and chat prompt so you can warp home or dismiss the alert with a single explicit key press — keeping everything Hypixel-safe with no automatic warping.
 
-## 💬 Got ideas?
-I’m open to suggestions — come hang out!
+> [!NOTE]
+> **Early Development (`v0.1.0`):** LazyBaller is still in its early `0.x` stage for Minecraft `26.2+` with more features planned. Have an idea or found a bug? Share it on [Discord](https://discord.gg/TwXGM8U52S) or open an issue on [GitHub Issues](https://github.com/abdullah-mhassan/LazyBaller/issues)!
 
-[![Discord](https://img.shields.io/discord/1079361817366110298?color=7289DA&logo=discord&logoColor=white)](https://discord.gg/TwXGM8U52S)
+---
+
+## Features
+
+- **Hypixel-safe On Key Press workflow** — never sends commands automatically; `/warp home` is only triggered when you explicitly press your Accept key.
+- **Spoof-resistant visitor detection** — strictly validates incoming Hypixel SkyBlock island visitor system messages and ignores player chat and action-bar overlays.
+- **Clear HUD & chat prompts** — displays a synchronized 10-second title/subtitle banner and chat alert showing your current keybinds, clearing immediately once you act or when the timer expires.
+- **Screen-safe native keybinds** — registered as standard Minecraft keybinds (`F6` to warp home, `F7` to ignore) that never fire while typing in chat or browsing menus and GUIs.
+- **Easy in-game configuration** — toggle the mod on/off and rebind keys anytime via `/lazyballer`, Minecraft Controls, or optionally Mod Menu.
+
+## How It Works
+
+1. A visitor arrives on your SkyBlock island and LazyBaller validates the system notification.
+2. A 10-second prompt appears on your HUD and in chat with your active keybinds.
+3. Press **Accept** (default `F6`) to run `/warp home`, press **Decline** (default `F7`) to ignore it, or do nothing and let the prompt clear automatically.
+
+## Installation & Requirements
+
+| Requirement | Version |
+| :--- | :--- |
+| **Minecraft** | `26.2+` *(verified on `26.2` & `26.3`)* |
+| **Fabric Loader** | `>= 0.19.3` |
+| **Fabric API** | Latest for your Minecraft version |
+| **Java** | `25+` |
+| **Mod Menu** *(optional)* | `>= 20.0.0` |
+
+1. Install [Fabric Loader](https://fabricmc.net/) (`>= 0.19.3`) with **Java 25+**.
+2. Download **LazyBaller** from [Modrinth](https://modrinth.com/mod/lazyballer) and place it alongside **Fabric API** in your `.minecraft/mods` folder.
+3. Launch Minecraft — you're ready to go.
+
+## Configuration
+
+- **In-game screen:** Run `/lazyballer` to toggle the mod on/off and rebind keys.
+- **Minecraft Controls:** Rebind anytime under **Options → Controls → Key Binds** (`LazyBaller` category).
+- **Mod Menu *(optional)*:** Open the same configuration screen directly from your Mods list when Mod Menu (`>= 20.0.0`) is installed.
+
+## Community & Feedback
+
+Got feature ideas, questions, or bug reports?
+
+- Join the community on **[Discord](https://discord.gg/TwXGM8U52S)**
+- Report bugs or request features on **[GitHub Issues](https://github.com/abdullah-mhassan/LazyBaller/issues)**
+- Download releases on **[Modrinth](https://modrinth.com/mod/lazyballer)**
+
+## License
+
+LazyBaller is free and open-source software licensed under the [GNU General Public License v3.0](LICENSE).

@@ -21,6 +21,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.brigadier.Command;
 import com.odba.lazyballer.config.LazyBallerConfig;
 import com.odba.lazyballer.core.VisitorMessageParser;
+import com.odba.lazyballer.core.VisitorPromptTracker;
 import com.odba.lazyballer.gui.LazyBallerConfigScreen;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
@@ -51,10 +52,7 @@ public class LazyBallerClient implements ClientModInitializer {
     private static KeyMapping acceptKey;
     private static KeyMapping declineKey;
 
-    private static boolean pendingVisitor = false;
-    private static String pendingVisitorName = "";
-    private static int promptTicksRemaining = 0;
-    private static final int PROMPT_DURATION_TICKS = 200;
+    private static final VisitorPromptTracker PROMPT_TRACKER = new VisitorPromptTracker();
 
     private static boolean shouldOpenConfig = false;
 
@@ -109,12 +107,14 @@ public class LazyBallerClient implements ClientModInitializer {
                 Minecraft client = Minecraft.getInstance();
                 if (client.player != null) {
                     drainKeyClicks();
-                    pendingVisitor = true;
-                    pendingVisitorName = visitorName;
-                    promptTicksRemaining = PROMPT_DURATION_TICKS;
+                    PROMPT_TRACKER.onVisitorDetected(visitorName);
 
-                    String acceptKeyName = acceptKey.getTranslatedKeyMessage().getString();
-                    String declineKeyName = declineKey.getTranslatedKeyMessage().getString();
+                    String acceptKeyName = acceptKey != null
+                            ? acceptKey.getTranslatedKeyMessage().getString()
+                            : "Unbound";
+                    String declineKeyName = declineKey != null
+                            ? declineKey.getTranslatedKeyMessage().getString()
+                            : "Unbound";
 
                     client.player.sendSystemMessage(prefix()
                             .append(Component.literal(visitorName).withStyle(ChatFormatting.YELLOW))
@@ -130,23 +130,26 @@ public class LazyBallerClient implements ClientModInitializer {
                                     .withStyle(ChatFormatting.YELLOW, ChatFormatting.BOLD))
                             .append(Component.literal(" to ignore").withStyle(ChatFormatting.RED)));
 
-                    client.gui.hud.setTitle(
-                            Component.literal(visitorName).withStyle(ChatFormatting.GREEN, ChatFormatting.BOLD));
-                    client.gui.hud.setSubtitle(
-                            Component.literal("[" + acceptKeyName + "] Warp Home  |  [" + declineKeyName + "] Ignore")
-                                    .withStyle(ChatFormatting.YELLOW));
-                    client.gui.hud.setTimes(10, 100, 20);
+                    if (client.gui != null && client.gui.hud != null) {
+                        client.gui.hud.setTitle(
+                                Component.literal(visitorName).withStyle(ChatFormatting.GREEN, ChatFormatting.BOLD));
+                        client.gui.hud.setSubtitle(
+                                Component.literal("[" + acceptKeyName + "] Warp Home  |  [" + declineKeyName + "] Ignore")
+                                        .withStyle(ChatFormatting.YELLOW));
+                        client.gui.hud.setTimes(10, 170, 20);
+                    }
                 }
             }
         });
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (shouldOpenConfig) {
+            if (shouldOpenConfig && client.gui != null) {
                 shouldOpenConfig = false;
                 client.gui.setScreen(new LazyBallerConfigScreen(null));
             }
 
-            if (!pendingVisitor) {
+            if (!PROMPT_TRACKER.isPending()) {
+                drainKeyClicks();
                 return;
             }
 
@@ -155,40 +158,52 @@ public class LazyBallerClient implements ClientModInitializer {
                 return;
             }
 
-            promptTicksRemaining--;
-            if (promptTicksRemaining <= 0) {
+            if (client.gui != null && client.gui.screen() == null) {
+                if (acceptKey != null && !acceptKey.isUnbound() && acceptKey.consumeClick()) {
+                    drainKeyClicks();
+                    Optional<String> acceptedVisitor = PROMPT_TRACKER.consumeAccept();
+                    clearHudTitles(client);
+                    if (acceptedVisitor.isPresent()) {
+                        client.player.sendSystemMessage(prefix()
+                                .append(Component.literal("Warping home!").withStyle(ChatFormatting.GREEN)));
+                        if (client.player.connection != null) {
+                            client.player.connection.sendCommand("warp home");
+                        }
+                    }
+                    return;
+                }
+
+                if (declineKey != null && !declineKey.isUnbound() && declineKey.consumeClick()) {
+                    drainKeyClicks();
+                    Optional<String> declinedVisitor = PROMPT_TRACKER.consumeDecline();
+                    clearHudTitles(client);
+                    if (declinedVisitor.isPresent()) {
+                        client.player.sendSystemMessage(prefix()
+                                .append(Component.literal("Ignored visitor ").withStyle(ChatFormatting.RED))
+                                .append(Component.literal(declinedVisitor.get()).withStyle(ChatFormatting.YELLOW)));
+                    }
+                    return;
+                }
+            }
+
+            Optional<String> expiredVisitor = PROMPT_TRACKER.tick();
+            if (expiredVisitor.isPresent()) {
+                drainKeyClicks();
+                clearHudTitles(client);
                 client.player.sendSystemMessage(prefix()
                         .append(Component.literal("Warp command expired for ").withStyle(ChatFormatting.GRAY))
-                        .append(Component.literal(pendingVisitorName).withStyle(ChatFormatting.YELLOW)));
-                clearActivePrompt(client);
-                return;
-            }
-
-            if (client.gui.screen() != null) {
-                return;
-            }
-
-            if (acceptKey != null && acceptKey.consumeClick()) {
-                client.player.sendSystemMessage(prefix()
-                        .append(Component.literal("Warping home!").withStyle(ChatFormatting.GREEN)));
-                if (client.player.connection != null) {
-                    client.player.connection.sendCommand("warp home");
-                }
-                clearActivePrompt(client);
-            } else if (declineKey != null && declineKey.consumeClick()) {
-                client.player.sendSystemMessage(prefix()
-                        .append(Component.literal("Ignored visitor ").withStyle(ChatFormatting.RED))
-                        .append(Component.literal(pendingVisitorName).withStyle(ChatFormatting.YELLOW)));
-                clearActivePrompt(client);
+                        .append(Component.literal(expiredVisitor.get()).withStyle(ChatFormatting.YELLOW)));
             }
         });
     }
 
     public static void clearActivePrompt(Minecraft client) {
-        pendingVisitor = false;
-        pendingVisitorName = "";
-        promptTicksRemaining = 0;
+        PROMPT_TRACKER.clear();
         drainKeyClicks();
+        clearHudTitles(client);
+    }
+
+    private static void clearHudTitles(Minecraft client) {
         if (client != null && client.gui != null && client.gui.hud != null) {
             client.gui.hud.clearTitles();
         }

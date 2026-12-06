@@ -28,3 +28,5 @@ jobs:
         with:
           name: Artifacts
           path: build/libs/
+      - name: verify minecraft 26.3 compatibility
+        run: ./gradlew compileJava test -Pminecraft_version=26.3 -Ploader_version=0.20.1 -Pfabric_api_version=0.169.0+26.3 -Pmodmenu_version=21.0.2

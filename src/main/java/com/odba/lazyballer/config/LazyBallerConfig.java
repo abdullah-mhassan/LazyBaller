@@ -3,7 +3,8 @@ package com.odba.lazyballer.config;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import net.fabricmc.loader.api.FabricLoader;
-import org.lwjgl.glfw.GLFW;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.File;
 import java.io.FileReader;
@@ -11,14 +12,12 @@ import java.io.FileWriter;
 import java.io.IOException;
 
 public class LazyBallerConfig {
+    private static final Logger LOGGER = LoggerFactory.getLogger("lazyballer");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final File CONFIG_FILE = new File(FabricLoader.getInstance().getConfigDir().toFile(),
             "lazyballer.json");
 
     public boolean enabled = true;
-    public boolean instantWarp = false;
-    public int acceptKeyCode = GLFW.GLFW_KEY_F6;
-    public int declineKeyCode = GLFW.GLFW_KEY_F7;
 
     private static LazyBallerConfig instance;
 
@@ -32,9 +31,10 @@ public class LazyBallerConfig {
     public static void load() {
         if (CONFIG_FILE.exists()) {
             try (FileReader reader = new FileReader(CONFIG_FILE)) {
-                instance = GSON.fromJson(reader, LazyBallerConfig.class);
+                LazyBallerConfig loaded = GSON.fromJson(reader, LazyBallerConfig.class);
+                instance = loaded != null ? loaded : new LazyBallerConfig();
             } catch (Exception e) {
-                e.printStackTrace();
+                LOGGER.error("Failed to load LazyBaller config, using defaults", e);
                 instance = new LazyBallerConfig();
             }
         } else {
@@ -44,15 +44,19 @@ public class LazyBallerConfig {
     }
 
     public static void save() {
+        if (instance == null) {
+            instance = new LazyBallerConfig();
+        }
         try {
-            if (!CONFIG_FILE.getParentFile().exists()) {
-                CONFIG_FILE.getParentFile().mkdirs();
+            File parentDir = CONFIG_FILE.getParentFile();
+            if (parentDir != null && !parentDir.exists()) {
+                parentDir.mkdirs();
             }
             try (FileWriter writer = new FileWriter(CONFIG_FILE)) {
                 GSON.toJson(instance, writer);
             }
         } catch (IOException e) {
-            e.printStackTrace();
+            LOGGER.error("Failed to save LazyBaller config", e);
         }
     }
 }

@@ -1,26 +1,29 @@
 <h1 align="center">LazyBaller</h1>
 
 <p align="center">
-  <i>Too lazy to warp home every time someone visits?</i><br>
+  <i>Too lazy to type <code>/warp home</code> every time someone visits?</i><br>
   <i>Yeah… same. That’s why LazyBaller exists.</i>
 </p>
 
-This mod helps you handle incoming visitors without the annoying back-and-forth, so you can focus on what actually matters — making deals.
+LazyBaller is a client-side Fabric mod for **Minecraft 26.2+** (including **26.3+**) that alerts you when someone visits your island and lets you warp home or ignore the visitor with a single explicit key press — keeping everything Hypixel-safe with no automatic warping.
 
 ## ✨ What it does
-* Auto-warp home when someone visits your island
-* Detect visitors instantly (or with a custom key press — your choice)
-* Custom keybinds so everything feels natural to use
-* Simple settings menu right in the game chat
+* **On Key Press visitor detection** — watches incoming system messages for visitor notifications (with strict validation to prevent chat spoofing), without Instant Warp
+* **Clear HUD & chat prompts** — displays a 10-second title/subtitle and chat prompt showing your current keybinds
+* **One-press actions** — press **Accept Visitor Warp** (default `F6`) to run `/warp home`, or **Ignore Visitor** (default `F7`) to dismiss the prompt
+* **In-game settings screen** — toggle the mod on/off and rebind keys directly in-game
 
-## ⚡ Why you’ll like it
-* No more missing visitors
-* No more spamming warp commands
-* Just smoother, faster lowballing
+## ⚙️ Configuration
+* Run `/lazyballer` in-game to open the settings screen
+* Rebind keys in Minecraft under **Options → Controls → Key Binds** (`LazyBaller` category)
+* Optionally open the config screen from the Mods list via **Mod Menu** (`>=20.0.0`)
 
-## ⚙️ Easy to use
-Type `/lazyballer` in-game and tweak everything how you like it.
-Turn features on/off, change keys, and make it fit your playstyle.
+## 📦 Requirements
+* **Minecraft:** `26.2+` (verified on `26.2` and `26.3`)
+* **Fabric Loader:** `>=0.19.3`
+* **Fabric API**
+* **Java:** `25+`
+* **Mod Menu:** `>=20.0.0` *(optional)*
 
 ## 💬 Got ideas?
 I’m open to suggestions — come hang out!

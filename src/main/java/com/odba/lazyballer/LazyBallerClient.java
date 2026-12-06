@@ -20,6 +20,7 @@ package com.odba.lazyballer;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.brigadier.Command;
 import com.odba.lazyballer.config.LazyBallerConfig;
+import com.odba.lazyballer.core.VisitorMessageParser;
 import com.odba.lazyballer.gui.LazyBallerConfigScreen;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
@@ -36,6 +37,8 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.Identifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import java.util.Optional;
 
 public class LazyBallerClient implements ClientModInitializer {
 
@@ -90,14 +93,18 @@ public class LazyBallerClient implements ClientModInitializer {
         });
 
         ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
+            if (overlay) {
+                return;
+            }
+
             LazyBallerConfig config = LazyBallerConfig.getInstance();
             if (!config.enabled) {
                 return;
             }
 
-            String msg = message.getString();
-            if (msg.contains("is visiting Your Island!")) {
-                String visitorName = extractVisitorName(msg);
+            Optional<String> parsedVisitor = VisitorMessageParser.parseVisitor(message.getString());
+            if (parsedVisitor.isPresent()) {
+                String visitorName = parsedVisitor.get();
 
                 Minecraft client = Minecraft.getInstance();
                 if (client.player != null) {
@@ -199,19 +206,5 @@ public class LazyBallerClient implements ClientModInitializer {
     private static MutableComponent prefix() {
         return Component.empty()
                 .append(Component.literal("[LazyBaller] ").withStyle(ChatFormatting.GOLD));
-    }
-
-    private static String extractVisitorName(String message) {
-        int idx = message.indexOf("is visiting Your Island!");
-        if (idx <= 0) {
-            return "Unknown";
-        }
-
-        String prefix = message.substring(0, idx).trim();
-        if (prefix.contains("]")) {
-            prefix = prefix.substring(prefix.lastIndexOf("]") + 1).trim();
-        }
-
-        return prefix.isEmpty() ? "Unknown" : prefix;
     }
 }

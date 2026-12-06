@@ -1,0 +1,79 @@
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to build and release (e.g. v0.1.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: resolve tag
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.meta.outputs.tag }}
+
+      - name: validate gradle wrapper
+        uses: gradle/actions/wrapper-validation@v4
+
+      - name: setup jdk
+        uses: actions/setup-java@v4
+        with:
+          java-version: '25'
+          distribution: 'microsoft'
+
+      - name: make gradle wrapper executable
+        run: chmod +x ./gradlew
+
+      - name: build and test (MC 26.2)
+        run: ./gradlew build
+
+      - name: verify minecraft 26.3 compatibility
+        run: ./gradlew compileJava test -Pminecraft_version=26.3 -Ploader_version=0.20.1 -Pfabric_api_version=0.169.0+26.3 -Pmodmenu_version=21.0.2
+
+      - name: locate mod jar
+        id: artifact
+        run: |
+          JAR_PATH=$(find build/libs -maxdepth 1 -type f -name 'lazyballer-*.jar' ! -name '*-sources.jar' | head -n 1)
+          if [ -z "$JAR_PATH" ]; then
+            echo "No playable mod JAR found in build/libs" >&2
+            exit 1
+          fi
+          echo "jar=$JAR_PATH" >> "$GITHUB_OUTPUT"
+
+      - name: publish github release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          JAR_PATH: ${{ steps.artifact.outputs.jar }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$JAR_PATH" --clobber
+          else
+            gh release create "$TAG" "$JAR_PATH" \
+              --title "LazyBaller $TAG (MC 26.2+)" \
+              --generate-notes
+          fi

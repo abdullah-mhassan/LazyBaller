@@ -22,6 +22,9 @@ import com.mojang.brigadier.Command;
 import com.odba.lazyballer.config.LazyBallerConfig;
 import com.odba.lazyballer.core.VisitorMessageParser;
 import com.odba.lazyballer.core.VisitorPromptTracker;
+import com.odba.lazyballer.core.update.ModrinthUpdateClient;
+import com.odba.lazyballer.core.update.UpdateInfo;
+import com.odba.lazyballer.core.update.UpdateSessionTracker;
 import com.odba.lazyballer.gui.LazyBallerConfigScreen;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
@@ -30,16 +33,24 @@ import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.Style;
 import net.minecraft.resources.Identifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.net.URI;
 import java.util.Optional;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class LazyBallerClient implements ClientModInitializer {
 
@@ -53,6 +64,13 @@ public class LazyBallerClient implements ClientModInitializer {
     private static KeyMapping declineKey;
 
     private static final VisitorPromptTracker PROMPT_TRACKER = new VisitorPromptTracker();
+    private static final ModrinthUpdateClient UPDATE_CLIENT = new ModrinthUpdateClient();
+    private static final UpdateSessionTracker UPDATE_TRACKER = new UpdateSessionTracker();
+    private static final ExecutorService UPDATE_EXECUTOR = Executors.newSingleThreadExecutor(runnable -> {
+        Thread t = new Thread(runnable, "lazyballer-update-checker");
+        t.setDaemon(true);
+        return t;
+    });
 
     private static boolean shouldOpenConfig = false;
 
@@ -87,8 +105,29 @@ public class LazyBallerClient implements ClientModInitializer {
                         // custom screen
                         shouldOpenConfig = true;
                         return Command.SINGLE_SUCCESS;
-                    }));
+                    })
+                    .then(ClientCommands.literal("update")
+                            .executes(context -> {
+                                triggerManualUpdateCheck();
+                                return Command.SINGLE_SUCCESS;
+                            })));
         });
+
+        ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
+            if (client == null) {
+                return;
+            }
+            client.execute(() -> {
+                if (client.player != null) {
+                    UPDATE_TRACKER.onPlayerJoined()
+                            .ifPresent(info -> client.player.sendSystemMessage(buildUpdateAvailableMessage(info)));
+                }
+            });
+        });
+
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> UPDATE_TRACKER.onPlayerDisconnected());
+
+        startStartupUpdateCheck();
 
         ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
             if (overlay) {
@@ -216,6 +255,190 @@ public class LazyBallerClient implements ClientModInitializer {
         while (declineKey != null && declineKey.consumeClick()) {
             // Discard queued clicks outside an active prompt
         }
+    }
+
+    private static void startStartupUpdateCheck() {
+        LazyBallerConfig config = LazyBallerConfig.getInstance();
+        if (!config.checkForUpdates || !UPDATE_TRACKER.beginStartupCheck()) {
+            return;
+        }
+
+        String modVersion = currentModVersion();
+        String minecraftVersion = currentMinecraftVersion();
+        boolean includeBetas = config.notifyBetaUpdates;
+
+        UPDATE_CLIENT.checkAsync(modVersion, minecraftVersion, includeBetas, UPDATE_EXECUTOR)
+                .whenComplete((result, throwable) -> {
+                    if (throwable != null) {
+                        LOGGER.warn("Failed to check for LazyBaller updates", throwable);
+                        return;
+                    }
+                    if (result == null || result.status() == ModrinthUpdateClient.CheckStatus.FAILED) {
+                        LOGGER.warn("Failed to check for LazyBaller updates: {}",
+                                result != null ? result.errorMessage() : "empty result");
+                        return;
+                    }
+
+                    Minecraft mc = Minecraft.getInstance();
+                    if (mc == null) {
+                        return;
+                    }
+
+                    try {
+                        mc.execute(() -> {
+                            boolean inGame = mc.player != null;
+                            UPDATE_TRACKER.onStartupCheckCompleted(result, inGame)
+                                    .ifPresent(info -> {
+                                        if (mc.player != null) {
+                                            mc.player.sendSystemMessage(buildUpdateAvailableMessage(info));
+                                        }
+                                    });
+                        });
+                    } catch (RuntimeException e) {
+                        LOGGER.warn("Failed to deliver LazyBaller startup update notice", e);
+                    }
+                });
+    }
+
+    private static void triggerManualUpdateCheck() {
+        Minecraft client = Minecraft.getInstance();
+        if (client == null || client.player == null) {
+            return;
+        }
+
+        if (!UPDATE_TRACKER.tryBeginManualCheck()) {
+            client.player.sendSystemMessage(prefix()
+                    .append(Component.literal("Already checking for updates...").withStyle(ChatFormatting.GRAY)));
+            return;
+        }
+
+        try {
+            client.player.sendSystemMessage(prefix()
+                    .append(Component.literal("Checking for updates...").withStyle(ChatFormatting.GRAY)));
+
+            String modVersion = currentModVersion();
+            String minecraftVersion = currentMinecraftVersion();
+            boolean includeBetas = LazyBallerConfig.getInstance().notifyBetaUpdates;
+
+            UPDATE_CLIENT.checkAsync(modVersion, minecraftVersion, includeBetas, UPDATE_EXECUTOR)
+                    .whenComplete((result, throwable) -> {
+                        try {
+                            client.execute(() -> {
+                                try {
+                                    handleManualUpdateResult(client, modVersion, result, throwable);
+                                } finally {
+                                    UPDATE_TRACKER.endManualCheck();
+                                }
+                            });
+                        } catch (RuntimeException e) {
+                            UPDATE_TRACKER.endManualCheck();
+                            LOGGER.warn("Failed to deliver manual LazyBaller update result", e);
+                        }
+                    });
+        } catch (RuntimeException e) {
+            UPDATE_TRACKER.endManualCheck();
+            LOGGER.warn("Failed to start manual LazyBaller update check", e);
+        }
+    }
+
+    private static void handleManualUpdateResult(
+            Minecraft client,
+            String currentVersion,
+            ModrinthUpdateClient.CheckResult result,
+            Throwable throwable
+    ) {
+        if (throwable != null) {
+            LOGGER.warn("Manual LazyBaller update check failed", throwable);
+            if (client.player != null) {
+                client.player.sendSystemMessage(prefix()
+                        .append(Component.literal("Could not check for updates right now.")
+                                .withStyle(ChatFormatting.RED)));
+            }
+            return;
+        }
+
+        if (result == null || result.status() == ModrinthUpdateClient.CheckStatus.FAILED) {
+            LOGGER.warn("Manual LazyBaller update check failed: {}",
+                    result != null ? result.errorMessage() : "empty result");
+            if (client.player != null) {
+                client.player.sendSystemMessage(prefix()
+                        .append(Component.literal("Could not check for updates right now.")
+                                .withStyle(ChatFormatting.RED)));
+            }
+            return;
+        }
+
+        if (result.status() == ModrinthUpdateClient.CheckStatus.UPDATE_AVAILABLE) {
+            if (result.updateInfo().isPresent()) {
+                if (client.player != null) {
+                    client.player.sendSystemMessage(buildUpdateAvailableMessage(result.updateInfo().get()));
+                }
+            } else {
+                LOGGER.warn("Manual LazyBaller update check returned UPDATE_AVAILABLE without update details");
+                if (client.player != null) {
+                    client.player.sendSystemMessage(prefix()
+                            .append(Component.literal("Could not check for updates right now.")
+                                    .withStyle(ChatFormatting.RED)));
+                }
+            }
+            return;
+        }
+
+        if (client.player != null) {
+            client.player.sendSystemMessage(prefix()
+                    .append(Component.literal("You are up to date (").withStyle(ChatFormatting.GREEN))
+                    .append(Component.literal(currentVersion).withStyle(ChatFormatting.YELLOW))
+                    .append(Component.literal(").").withStyle(ChatFormatting.GREEN)));
+        }
+    }
+
+    private static Component buildUpdateAvailableMessage(UpdateInfo info) {
+        String lead = info.isPreRelease() ? "A new beta version (" : "A new version (";
+        String version = info.versionNumber() != null && !info.versionNumber().isBlank()
+                ? info.versionNumber()
+                : "unknown";
+        MutableComponent downloadLink = Component.literal("[Download]")
+                .withStyle(Style.EMPTY
+                        .withColor(ChatFormatting.AQUA)
+                        .withBold(true)
+                        .withUnderlined(true)
+                        .withClickEvent(new ClickEvent.OpenUrl(safeUri(info.downloadUrl())))
+                        .withHoverEvent(new HoverEvent.ShowText(
+                                Component.literal("Click to open on Modrinth"))));
+        return prefix()
+                .append(Component.literal(lead).withStyle(ChatFormatting.GREEN))
+                .append(Component.literal(version).withStyle(ChatFormatting.YELLOW))
+                .append(Component.literal(") is available! ").withStyle(ChatFormatting.GREEN))
+                .append(downloadLink);
+    }
+
+    private static URI safeUri(String rawUrl) {
+        if (rawUrl != null && !rawUrl.isBlank()) {
+            try {
+                URI parsed = URI.create(rawUrl.trim());
+                String scheme = parsed.getScheme();
+                if ("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme)) {
+                    return parsed;
+                }
+            } catch (IllegalArgumentException ignored) {
+                // Fall back to default Modrinth versions page below
+            }
+        }
+        return URI.create(UpdateInfo.DEFAULT_VERSIONS_URL);
+    }
+
+    private static String currentModVersion() {
+        return FabricLoader.getInstance()
+                .getModContainer(MOD_ID)
+                .map(container -> container.getMetadata().getVersion().getFriendlyString())
+                .orElse("0.0.0");
+    }
+
+    private static String currentMinecraftVersion() {
+        return FabricLoader.getInstance()
+                .getModContainer("minecraft")
+                .map(container -> container.getMetadata().getVersion().getFriendlyString())
+                .orElse("");
     }
 
     private static MutableComponent prefix() {

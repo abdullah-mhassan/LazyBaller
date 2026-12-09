@@ -36,6 +36,8 @@ public class LazyBallerConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
     public boolean enabled = true;
+    public boolean checkForUpdates = true;
+    public boolean notifyBetaUpdates = false;
 
     private static LazyBallerConfig instance;
 

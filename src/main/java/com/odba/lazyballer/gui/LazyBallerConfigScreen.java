@@ -22,6 +22,8 @@ public class LazyBallerConfigScreen extends Screen {
     private Button enabledButton;
     private Button acceptKeyButton;
     private Button declineKeyButton;
+    private Button updateCheckerButton;
+    private Button betaUpdatesButton;
 
     public LazyBallerConfigScreen(Screen parent) {
         super(Component.literal("LazyBaller Settings").withStyle(ChatFormatting.BOLD, ChatFormatting.GOLD));
@@ -35,13 +37,14 @@ public class LazyBallerConfigScreen extends Screen {
         this.bindingDeclineKey = false;
 
         int centerX = this.width / 2;
-        int startY = 50;
+        int startY = Math.max(38, Math.min(50, (this.height - 150) / 2));
         int buttonWidth = 200;
         int buttonHeight = 20;
         int gap = 24;
 
         // 1. Mod Enabled Toggle
         this.enabledButton = Button.builder(getEnabledText(), button -> {
+            cancelPendingKeyBinding();
             config.enabled = !config.enabled;
             if (!config.enabled && this.minecraft != null) {
                 LazyBallerClient.clearActivePrompt(this.minecraft);
@@ -68,9 +71,27 @@ public class LazyBallerConfigScreen extends Screen {
         }).bounds(centerX - buttonWidth / 2, startY + gap * 2, buttonWidth, buttonHeight).build();
         this.addRenderableWidget(this.declineKeyButton);
 
-        // 4. Done Button
-        this.addRenderableWidget(Button.builder(Component.literal("Done"), button -> this.onClose())
-                .bounds(centerX - buttonWidth / 2, this.height - 30, buttonWidth, buttonHeight).build());
+        // 4. Update Checker Toggle
+        this.updateCheckerButton = Button.builder(getUpdateCheckerText(), button -> {
+            cancelPendingKeyBinding();
+            config.checkForUpdates = !config.checkForUpdates;
+            button.setMessage(getUpdateCheckerText());
+        }).bounds(centerX - buttonWidth / 2, startY + gap * 3, buttonWidth, buttonHeight).build();
+        this.addRenderableWidget(this.updateCheckerButton);
+
+        // 5. Beta Updates Toggle
+        this.betaUpdatesButton = Button.builder(getBetaUpdatesText(), button -> {
+            cancelPendingKeyBinding();
+            config.notifyBetaUpdates = !config.notifyBetaUpdates;
+            button.setMessage(getBetaUpdatesText());
+        }).bounds(centerX - buttonWidth / 2, startY + gap * 4, buttonWidth, buttonHeight).build();
+        this.addRenderableWidget(this.betaUpdatesButton);
+
+        // 6. Done Button
+        this.addRenderableWidget(Button.builder(Component.literal("Done"), button -> {
+            cancelPendingKeyBinding();
+            this.onClose();
+        }).bounds(centerX - buttonWidth / 2, this.height - 30, buttonWidth, buttonHeight).build());
     }
 
     @Override
@@ -96,10 +117,7 @@ public class LazyBallerConfigScreen extends Screen {
                 }
             }
 
-            bindingAcceptKey = false;
-            bindingDeclineKey = false;
-            this.acceptKeyButton.setMessage(getAcceptText());
-            this.declineKeyButton.setMessage(getDeclineText());
+            cancelPendingKeyBinding();
             return true;
         }
 
@@ -124,6 +142,19 @@ public class LazyBallerConfigScreen extends Screen {
     public void removed() {
         super.removed();
         persistSettings();
+    }
+
+    private void cancelPendingKeyBinding() {
+        if (bindingAcceptKey || bindingDeclineKey) {
+            bindingAcceptKey = false;
+            bindingDeclineKey = false;
+            if (this.acceptKeyButton != null) {
+                this.acceptKeyButton.setMessage(getAcceptText());
+            }
+            if (this.declineKeyButton != null) {
+                this.declineKeyButton.setMessage(getDeclineText());
+            }
+        }
     }
 
     private void persistSettings() {
@@ -153,5 +184,17 @@ public class LazyBallerConfigScreen extends Screen {
                 ? declineKey.getTranslatedKeyMessage().copy().withStyle(ChatFormatting.RED)
                 : Component.literal("Unbound").withStyle(ChatFormatting.RED);
         return Component.literal("Decline Warp Key: ").append(keyDisplay);
+    }
+
+    private Component getUpdateCheckerText() {
+        return Component.literal("Update Checker: ")
+                .append(Component.literal(config.checkForUpdates ? "ON" : "OFF")
+                        .withStyle(config.checkForUpdates ? ChatFormatting.GREEN : ChatFormatting.RED));
+    }
+
+    private Component getBetaUpdatesText() {
+        return Component.literal("Beta Updates: ")
+                .append(Component.literal(config.notifyBetaUpdates ? "ON" : "OFF")
+                        .withStyle(config.notifyBetaUpdates ? ChatFormatting.GREEN : ChatFormatting.RED));
     }
 }

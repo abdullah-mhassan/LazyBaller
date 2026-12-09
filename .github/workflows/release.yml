@@ -70,10 +70,17 @@ jobs:
           TAG: ${{ steps.meta.outputs.tag }}
           JAR_PATH: ${{ steps.artifact.outputs.jar }}
         run: |
+          RELEASE_FLAGS=()
+          case "${TAG,,}" in
+            *-alpha*|*-beta*|*-rc*)
+              RELEASE_FLAGS+=(--prerelease)
+              ;;
+          esac
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$JAR_PATH" --clobber
           else
             gh release create "$TAG" "$JAR_PATH" \
               --title "LazyBaller $TAG (MC 26.2+)" \
-              --generate-notes
+              --generate-notes \
+              "${RELEASE_FLAGS[@]}"
           fi

@@ -18,7 +18,7 @@
 **LazyBaller** is a lightweight, client-side Fabric mod for **Hypixel SkyBlock** on **Minecraft 26.2+** (including **26.3+**). When someone visits your island, it displays a clear HUD and chat prompt so you can warp home or dismiss the alert with a single explicit key press — keeping everything Hypixel-safe with no automatic warping.
 
 > [!NOTE]
-> **Early Development (`v0.1.0`):** LazyBaller is still in its early `0.x` stage for Minecraft `26.2+` with more features planned. Have an idea or found a bug? Share it on [Discord](https://discord.gg/TwXGM8U52S) or open an issue on [GitHub Issues](https://github.com/abdullah-mhassan/LazyBaller/issues)!
+> **Early Development (`v0.1.1`):** LazyBaller is still in its early `0.x` stage for Minecraft `26.2+` with more features planned. Have an idea or found a bug? Share it on [Discord](https://discord.gg/TwXGM8U52S) or open an issue on [GitHub Issues](https://github.com/abdullah-mhassan/LazyBaller/issues)!
 
 ---
 
@@ -28,7 +28,8 @@
 - **Spoof-resistant visitor detection** — strictly validates incoming Hypixel SkyBlock island visitor system messages and ignores player chat and action-bar overlays.
 - **Clear HUD & chat prompts** — displays a synchronized 10-second title/subtitle banner and chat alert showing your current keybinds, clearing immediately once you act or when the timer expires.
 - **Screen-safe native keybinds** — registered as standard Minecraft keybinds (`F6` to warp home, `F7` to ignore) that never fire while typing in chat or browsing menus and GUIs.
-- **Easy in-game configuration** — toggle the mod on/off and rebind keys anytime via `/lazyballer`, Minecraft Controls, or optionally Mod Menu.
+- **In-game update notifications** — checks Modrinth asynchronously and shows a clickable `[Download]` notice once per session when entering Hypixel SkyBlock (notify-only, with optional Beta notifications and `/lazyballer update`).
+- **Easy in-game configuration** — toggle visitor alerts, update checks, beta notifications, and rebind keys anytime via `/lazyballer`, Minecraft Controls, or optionally Mod Menu.
 
 ## How It Works
 
@@ -52,7 +53,8 @@
 
 ## Configuration
 
-- **In-game screen:** Run `/lazyballer` to toggle the mod on/off and rebind keys.
+- **In-game screen:** Run `/lazyballer` to toggle visitor alerts, **Update Checker**, **Beta Updates**, and rebind keys.
+- **Manual update check:** Run `/lazyballer update` anytime in chat to check Modrinth for the latest compatible version.
 - **Minecraft Controls:** Rebind anytime under **Options → Controls → Key Binds** (`LazyBaller` category).
 - **Mod Menu *(optional)*:** Open the same configuration screen directly from your Mods list when Mod Menu (`>= 20.0.0`) is installed.
 

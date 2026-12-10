@@ -7,13 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-- In-game update notifications via Modrinth when entering Hypixel SkyBlock, with a clickable `[Download]` link shown once per session.
-- `/lazyballer update` command to manually check for updates at any time.
-- **Update Checker** and **Beta Updates** toggles in `/lazyballer` settings (stable users only receive stable update notices unless they opt in to betas).
+## [0.1.1] - 2026-12-09
 
-### Changed
-- Automated GitHub Releases now mark alpha, beta, and release-candidate builds as pre-releases automatically.
+### Added
+- **In-Game Update Checker** — automatically checks Modrinth in the background and shows a clickable `[Download]` notice once per session when you enter Hypixel SkyBlock (notify-only; never downloads files automatically).
+- **`/lazyballer update` Command** — manually check for new releases anytime from chat.
+- **Update Settings in `/lazyballer`** — toggle **Update Checker** and optional **Beta Updates** independently (stable users only get notified of stable releases unless they opt in to betas).
 
 ## [0.1.0] - 2026-12-06
 

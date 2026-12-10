@@ -65,84 +65,74 @@ class UpdateSessionTrackerTest {
     }
 
     @Test
-    void deliversPendingUpdateOnceOnFirstJoinAndStaysEmptyAcrossSubsequentJoinsAndDisconnects() {
+    void deliversPendingUpdateOnceOnFirstSkyBlockEntryAndNeverRepeats() {
         UpdateSessionTracker tracker = new UpdateSessionTracker();
+        assertFalse(tracker.hasPendingStartupUpdate());
 
         assertEquals(
                 Optional.empty(),
                 tracker.onStartupCheckCompleted(CheckResult.updateAvailable(UPDATE_0_2_0), false)
         );
-        assertEquals(Optional.of(UPDATE_0_2_0), tracker.onPlayerJoined());
-        assertEquals(Optional.empty(), tracker.onPlayerJoined());
+        assertTrue(tracker.hasPendingStartupUpdate());
 
-        tracker.onPlayerDisconnected();
-        assertEquals(Optional.empty(), tracker.onPlayerJoined());
-
-        tracker.onPlayerDisconnected();
-        assertEquals(Optional.empty(), tracker.onPlayerJoined());
+        assertEquals(Optional.of(UPDATE_0_2_0), tracker.onSkyBlockEntered());
+        assertFalse(tracker.hasPendingStartupUpdate());
+        assertEquals(Optional.empty(), tracker.onSkyBlockEntered());
+        assertEquals(Optional.empty(), tracker.onSkyBlockEntered());
     }
 
     @Test
-    void deliversImmediatelyWhenCheckCompletesAfterPlayerJoinedAndNeverRepeats() {
+    void deliversImmediatelyWhenCheckCompletesWhileAlreadyInSkyBlockAndNeverRepeats() {
         UpdateSessionTracker tracker = new UpdateSessionTracker();
 
-        assertEquals(Optional.empty(), tracker.onPlayerJoined());
+        assertEquals(Optional.empty(), tracker.onSkyBlockEntered());
+        assertFalse(tracker.hasPendingStartupUpdate());
         assertEquals(
                 Optional.of(UPDATE_0_2_1_BETA),
                 tracker.onStartupCheckCompleted(CheckResult.updateAvailable(UPDATE_0_2_1_BETA), true)
         );
 
-        assertEquals(Optional.empty(), tracker.onPlayerJoined());
-        tracker.onPlayerDisconnected();
-        assertEquals(Optional.empty(), tracker.onPlayerJoined());
-    }
-
-    @Test
-    void keepsUndeliveredPendingUpdateIntactAcrossDisconnectBeforeFirstJoin() {
-        UpdateSessionTracker tracker = new UpdateSessionTracker();
-
-        assertEquals(
-                Optional.empty(),
-                tracker.onStartupCheckCompleted(CheckResult.updateAvailable(UPDATE_0_2_0), false)
-        );
-        tracker.onPlayerDisconnected();
-
-        assertEquals(Optional.of(UPDATE_0_2_0), tracker.onPlayerJoined());
-        assertEquals(Optional.empty(), tracker.onPlayerJoined());
+        assertFalse(tracker.hasPendingStartupUpdate());
+        assertEquals(Optional.empty(), tracker.onSkyBlockEntered());
     }
 
     @Test
     void ignoresSubsequentStartupCompletionsAfterNoticeWasDelivered() {
-        UpdateSessionTracker inGameDeliveryTracker = new UpdateSessionTracker();
+        UpdateSessionTracker inSkyBlockDeliveryTracker = new UpdateSessionTracker();
         assertEquals(
                 Optional.of(UPDATE_0_2_0),
-                inGameDeliveryTracker.onStartupCheckCompleted(CheckResult.updateAvailable(UPDATE_0_2_0), true)
+                inSkyBlockDeliveryTracker.onStartupCheckCompleted(CheckResult.updateAvailable(UPDATE_0_2_0), true)
+        );
+        assertFalse(inSkyBlockDeliveryTracker.hasPendingStartupUpdate());
+        assertEquals(
+                Optional.empty(),
+                inSkyBlockDeliveryTracker.onStartupCheckCompleted(CheckResult.updateAvailable(UPDATE_0_2_1_BETA), false)
         );
         assertEquals(
                 Optional.empty(),
-                inGameDeliveryTracker.onStartupCheckCompleted(CheckResult.updateAvailable(UPDATE_0_2_1_BETA), false)
+                inSkyBlockDeliveryTracker.onStartupCheckCompleted(CheckResult.updateAvailable(UPDATE_0_2_1_BETA), true)
         );
-        assertEquals(
-                Optional.empty(),
-                inGameDeliveryTracker.onStartupCheckCompleted(CheckResult.updateAvailable(UPDATE_0_2_1_BETA), true)
-        );
-        assertEquals(Optional.empty(), inGameDeliveryTracker.onPlayerJoined());
+        assertFalse(inSkyBlockDeliveryTracker.hasPendingStartupUpdate());
+        assertEquals(Optional.empty(), inSkyBlockDeliveryTracker.onSkyBlockEntered());
 
-        UpdateSessionTracker joinDeliveryTracker = new UpdateSessionTracker();
+        UpdateSessionTracker deferredDeliveryTracker = new UpdateSessionTracker();
         assertEquals(
                 Optional.empty(),
-                joinDeliveryTracker.onStartupCheckCompleted(CheckResult.updateAvailable(UPDATE_0_2_0), false)
+                deferredDeliveryTracker.onStartupCheckCompleted(CheckResult.updateAvailable(UPDATE_0_2_0), false)
         );
-        assertEquals(Optional.of(UPDATE_0_2_0), joinDeliveryTracker.onPlayerJoined());
+        assertTrue(deferredDeliveryTracker.hasPendingStartupUpdate());
+        assertEquals(Optional.of(UPDATE_0_2_0), deferredDeliveryTracker.onSkyBlockEntered());
+        assertFalse(deferredDeliveryTracker.hasPendingStartupUpdate());
         assertEquals(
                 Optional.empty(),
-                joinDeliveryTracker.onStartupCheckCompleted(CheckResult.updateAvailable(UPDATE_0_2_1_BETA), true)
+                deferredDeliveryTracker.onStartupCheckCompleted(CheckResult.updateAvailable(UPDATE_0_2_1_BETA), true)
         );
         assertEquals(
                 Optional.empty(),
-                joinDeliveryTracker.onStartupCheckCompleted(CheckResult.updateAvailable(UPDATE_0_2_1_BETA), false)
+                deferredDeliveryTracker.onStartupCheckCompleted(CheckResult.updateAvailable(UPDATE_0_2_1_BETA), false)
         );
-        assertEquals(Optional.empty(), joinDeliveryTracker.onPlayerJoined());
+        assertFalse(deferredDeliveryTracker.hasPendingStartupUpdate());
+        assertEquals(Optional.empty(), deferredDeliveryTracker.onSkyBlockEntered());
     }
 
     @Test
@@ -176,15 +166,19 @@ class UpdateSessionTrackerTest {
         assertEquals(Optional.empty(), tracker.onStartupCheckCompleted(upToDateWithPayload, true));
         assertEquals(Optional.empty(), tracker.onStartupCheckCompleted(failedWithPayload, false));
         assertEquals(Optional.empty(), tracker.onStartupCheckCompleted(failedWithPayload, true));
-        assertEquals(Optional.empty(), tracker.onPlayerJoined());
+        assertFalse(tracker.hasPendingStartupUpdate());
+        assertEquals(Optional.empty(), tracker.onSkyBlockEntered());
 
         assertEquals(
                 Optional.empty(),
                 tracker.onStartupCheckCompleted(CheckResult.updateAvailable(UPDATE_0_2_0), false)
         );
+        assertTrue(tracker.hasPendingStartupUpdate());
         assertEquals(Optional.empty(), tracker.onStartupCheckCompleted(CheckResult.failed("late error"), false));
-        assertEquals(Optional.of(UPDATE_0_2_0), tracker.onPlayerJoined());
-        assertEquals(Optional.empty(), tracker.onPlayerJoined());
+        assertTrue(tracker.hasPendingStartupUpdate());
+        assertEquals(Optional.of(UPDATE_0_2_0), tracker.onSkyBlockEntered());
+        assertFalse(tracker.hasPendingStartupUpdate());
+        assertEquals(Optional.empty(), tracker.onSkyBlockEntered());
     }
 
     @Test
@@ -193,9 +187,6 @@ class UpdateSessionTrackerTest {
 
         tracker.endManualCheck();
         assertTrue(tracker.tryBeginManualCheck());
-        assertFalse(tracker.tryBeginManualCheck());
-
-        tracker.onPlayerDisconnected();
         assertFalse(tracker.tryBeginManualCheck());
 
         tracker.endManualCheck();
@@ -220,14 +211,14 @@ class UpdateSessionTrackerTest {
             manualTracker.endManualCheck();
             assertEquals(1, runConcurrentBooleanCheck(pool, threads, manualTracker::tryBeginManualCheck));
 
-            UpdateSessionTracker pendingJoinTracker = new UpdateSessionTracker();
+            UpdateSessionTracker pendingTracker = new UpdateSessionTracker();
             assertEquals(
                     Optional.empty(),
-                    pendingJoinTracker.onStartupCheckCompleted(CheckResult.updateAvailable(UPDATE_0_2_0), false)
+                    pendingTracker.onStartupCheckCompleted(CheckResult.updateAvailable(UPDATE_0_2_0), false)
             );
             AtomicInteger pendingDelivered = new AtomicInteger();
             runConcurrently(pool, threads, idx -> {
-                if (pendingJoinTracker.onPlayerJoined().isPresent()) {
+                if (pendingTracker.onSkyBlockEntered().isPresent()) {
                     pendingDelivered.incrementAndGet();
                 }
             });
@@ -239,13 +230,13 @@ class UpdateSessionTrackerTest {
                 runConcurrently(pool, threads, idx -> {
                     Optional<UpdateInfo> result = idx == 0
                             ? racingTracker.onStartupCheckCompleted(CheckResult.updateAvailable(UPDATE_0_2_0), true)
-                            : racingTracker.onPlayerJoined();
+                            : racingTracker.onSkyBlockEntered();
                     if (result.isPresent()) {
                         racingDelivered.incrementAndGet();
                     }
                 });
                 assertEquals(1, racingDelivered.get());
-                assertEquals(Optional.empty(), racingTracker.onPlayerJoined());
+                assertEquals(Optional.empty(), racingTracker.onSkyBlockEntered());
             }
         } finally {
             pool.shutdownNow();

@@ -20,6 +20,7 @@ package com.odba.lazyballer;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.brigadier.Command;
 import com.odba.lazyballer.config.LazyBallerConfig;
+import com.odba.lazyballer.core.SkyBlockDetector;
 import com.odba.lazyballer.core.VisitorMessageParser;
 import com.odba.lazyballer.core.VisitorPromptTracker;
 import com.odba.lazyballer.core.update.ModrinthUpdateClient;
@@ -33,7 +34,6 @@ import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
@@ -44,6 +44,8 @@ import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.scores.DisplaySlot;
+import net.minecraft.world.scores.Objective;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -113,20 +115,6 @@ public class LazyBallerClient implements ClientModInitializer {
                             })));
         });
 
-        ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
-            if (client == null) {
-                return;
-            }
-            client.execute(() -> {
-                if (client.player != null) {
-                    UPDATE_TRACKER.onPlayerJoined()
-                            .ifPresent(info -> client.player.sendSystemMessage(buildUpdateAvailableMessage(info)));
-                }
-            });
-        });
-
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> UPDATE_TRACKER.onPlayerDisconnected());
-
         startStartupUpdateCheck();
 
         ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
@@ -185,6 +173,15 @@ public class LazyBallerClient implements ClientModInitializer {
             if (shouldOpenConfig && client.gui != null) {
                 shouldOpenConfig = false;
                 client.gui.setScreen(new LazyBallerConfigScreen(null));
+            }
+
+            if (UPDATE_TRACKER.hasPendingStartupUpdate() && isInHypixelSkyBlock(client)) {
+                UPDATE_TRACKER.onSkyBlockEntered()
+                        .ifPresent(info -> {
+                            if (client.player != null) {
+                                client.player.sendSystemMessage(buildUpdateAvailableMessage(info));
+                            }
+                        });
             }
 
             if (!PROMPT_TRACKER.isPending()) {
@@ -278,16 +275,26 @@ public class LazyBallerClient implements ClientModInitializer {
                                 result != null ? result.errorMessage() : "empty result");
                         return;
                     }
+                    if (result.status() == ModrinthUpdateClient.CheckStatus.UP_TO_DATE) {
+                        LOGGER.info("LazyBaller {} is up to date for MC {}.", modVersion, minecraftVersion);
+                        return;
+                    }
+                    result.updateInfo().ifPresent(info -> LOGGER.info(
+                            "LazyBaller update available: {} ({})",
+                            info.versionNumber(),
+                            info.versionType()
+                    ));
 
                     Minecraft mc = Minecraft.getInstance();
                     if (mc == null) {
+                        UPDATE_TRACKER.onStartupCheckCompleted(result, false);
                         return;
                     }
 
                     try {
                         mc.execute(() -> {
-                            boolean inGame = mc.player != null;
-                            UPDATE_TRACKER.onStartupCheckCompleted(result, inGame)
+                            boolean inSkyBlock = isInHypixelSkyBlock(mc);
+                            UPDATE_TRACKER.onStartupCheckCompleted(result, inSkyBlock)
                                     .ifPresent(info -> {
                                         if (mc.player != null) {
                                             mc.player.sendSystemMessage(buildUpdateAvailableMessage(info));
@@ -298,6 +305,21 @@ public class LazyBallerClient implements ClientModInitializer {
                         LOGGER.warn("Failed to deliver LazyBaller startup update notice", e);
                     }
                 });
+    }
+
+    private static boolean isInHypixelSkyBlock(Minecraft client) {
+        if (client == null || client.player == null || client.level == null || client.player.connection == null) {
+            return false;
+        }
+        Objective sidebar = client.level.getScoreboard().getDisplayObjective(DisplaySlot.SIDEBAR);
+        if (sidebar == null) {
+            return false;
+        }
+        return SkyBlockDetector.isInHypixelSkyBlock(
+                sidebar.getName(),
+                sidebar.getDisplayName().getString(),
+                client.player.connection.serverBrand()
+        );
     }
 
     private static void triggerManualUpdateCheck() {

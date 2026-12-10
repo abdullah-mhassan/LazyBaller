@@ -39,7 +39,7 @@ public final class UpdateSessionTracker {
 
     public synchronized Optional<UpdateInfo> onStartupCheckCompleted(
             CheckResult result,
-            boolean playerCurrentlyInGame
+            boolean playerCurrentlyInSkyBlock
     ) {
         if (result == null
                 || result.status() != CheckStatus.UPDATE_AVAILABLE
@@ -50,7 +50,7 @@ public final class UpdateSessionTracker {
             return Optional.empty();
         }
         UpdateInfo update = result.updateInfo().get();
-        if (playerCurrentlyInGame) {
+        if (playerCurrentlyInSkyBlock) {
             startupNoticeDelivered = true;
             pendingStartupUpdate = null;
             return Optional.of(update);
@@ -59,7 +59,11 @@ public final class UpdateSessionTracker {
         return Optional.empty();
     }
 
-    public synchronized Optional<UpdateInfo> onPlayerJoined() {
+    public synchronized boolean hasPendingStartupUpdate() {
+        return pendingStartupUpdate != null && !startupNoticeDelivered;
+    }
+
+    public synchronized Optional<UpdateInfo> onSkyBlockEntered() {
         if (pendingStartupUpdate == null || startupNoticeDelivered) {
             return Optional.empty();
         }
@@ -67,10 +71,6 @@ public final class UpdateSessionTracker {
         pendingStartupUpdate = null;
         startupNoticeDelivered = true;
         return Optional.of(pending);
-    }
-
-    public synchronized void onPlayerDisconnected() {
-        // Keep startupNoticeDelivered and any undelivered pendingStartupUpdate intact across reconnects/server swaps.
     }
 
     public synchronized boolean tryBeginManualCheck() {

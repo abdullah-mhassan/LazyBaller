@@ -7,9 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0-beta.1] - 2026-12-13
+
+### Added
+- **Lowballing Ad Assistant** — run `/lazyballer ad` to rotate through non-repeating ad templates with your manual session budget (`/lazyballer budget <amount>`), `{budget}`/`{purse}`, `{ign}`, `{min}`, `{max}`, and `{rules}`, configurable cooldown, and safe Chat Pre-fill or Clipboard delivery.
+- **Smart Visitor Desk & AFK Protection** — queues back-to-back island visitors instead of overwriting alerts, adds an optional arrival alert sound, clickable `[Warp Home]` | `[Trade]` | `[Kick]` | `[Blacklist]` chat actions, a local blacklist (`/lazyballer blacklist`), and a session missed-visitors log (`/lazyballer missed`).
+- **Lowballing Focus Mode** — toggle `/lazyballer focus` to hide noisy Hub chatter while keeping visitors, private messages, party/guild/co-op chat, and SkyBlock notices visible.
+- **Quick-Reply Negotiation Templates** — use `/lazyballer reply` for clickable negotiation replies or `/lazyballer reply <name>` to pre-fill common responses directly into chat.
+
 ### Changed
-- **Categorized `/lazyballer` Settings Screen** — organized settings into clean **General**, **Visitors**, and **Updates** tabs.
-- **Beta Updates Enabled by Default** — new installations now receive beta update notifications by default (can still be toggled off anytime in `/lazyballer` → **Updates**).
+- **Categorized `/lazyballer` Settings Screen** — organized settings into **General**, **Visitors**, **Ads & Chat**, and **Updates** tabs.
+- **Beta Updates Enabled by Default** — new installations and upgrades from `0.1.1` now enable **Beta Updates** by default so you get notified of upcoming beta builds (can still be turned off anytime in `/lazyballer` → **Updates**).
 
 ## [0.1.1] - 2026-12-09
 

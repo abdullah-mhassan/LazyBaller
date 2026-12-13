@@ -59,6 +59,7 @@ public final class TradeOverlayRenderer {
     private static final int COLOR_FLAG_WARNING = 0xFFFFAA00;
     private static final int COLOR_FLAG_INFO = 0xFFCCCCCC;
     private static final int COLOR_MUTED = 0xFF9AA5B8;
+    private static final int COLOR_MORE_ITEMS = 0xFFAAAAAA;
 
     private record TextLine(FormattedCharSequence sequence, int relX, int relY, int color) {
     }
@@ -86,15 +87,21 @@ public final class TradeOverlayRenderer {
 
         int rightPanelX = leftPos + CONTAINER_WIDTH + 8;
         int rightSpace = screen.width - rightPanelX - 6;
+        int leftSpace = leftPos - 8 - 6;
         int panelX;
         int panelWidth;
         if (rightSpace >= 130) {
             panelX = rightPanelX;
             panelWidth = Math.min(200, rightSpace);
+        } else if (leftSpace >= 130) {
+            panelWidth = Math.min(200, leftSpace);
+            panelX = leftPos - 8 - panelWidth;
+        } else if (rightSpace >= leftSpace) {
+            panelWidth = Math.min(182, Math.max(96, rightSpace));
+            panelX = Math.min(rightPanelX, Math.max(4, screen.width - panelWidth - 6));
         } else {
-            panelX = Math.max(4, leftPos - 188);
-            int leftSpace = leftPos - 6 - panelX;
             panelWidth = Math.min(182, Math.max(96, leftSpace));
+            panelX = Math.max(4, leftPos - 8 - panelWidth);
         }
 
         int innerWidth = Math.max(40, panelWidth - PADDING * 2);
@@ -243,7 +250,10 @@ public final class TradeOverlayRenderer {
         ));
         cursorY += 2 + SECTION_GAP;
 
-        // 6. Inspected other items (up to 6)
+        int maxPanelHeight = Math.max(80, screen.height - 12);
+        int maxContentBottomY = maxPanelHeight - PADDING;
+
+        // 6. Inspected other items (up to 6, bounded by remaining viewport height)
         List<TradeSummaryFormatter.InspectedTradeItem> items = model.otherItems();
         if (items.isEmpty()) {
             lines.add(new TextLine(
@@ -254,18 +264,22 @@ public final class TradeOverlayRenderer {
             ));
             cursorY += font.lineHeight;
         } else {
-            int shownCount = Math.min(MAX_ITEMS_SHOWN, items.size());
-            for (int i = 0; i < shownCount; i++) {
+            int maxItemsToConsider = Math.min(MAX_ITEMS_SHOWN, items.size());
+            int shownCount = 0;
+            for (int i = 0; i < maxItemsToConsider; i++) {
                 TradeSummaryFormatter.InspectedTradeItem item = items.get(i);
+                List<TextLine> itemLines = new ArrayList<>();
+                int itemRelY = 0;
+
                 String prefix = item.count() > 1 ? item.count() + "x " : "";
                 String itemTitle = truncateToWidth(font, prefix + item.displayName(), innerWidth);
-                lines.add(new TextLine(
+                itemLines.add(new TextLine(
                         Component.literal(itemTitle).getVisualOrderText(),
                         PADDING,
-                        cursorY,
+                        itemRelY,
                         COLOR_ITEM_NAME
                 ));
-                cursorY += lineStep;
+                itemRelY += lineStep;
 
                 if (!item.upgradeTags().isEmpty()) {
                     String tagsText = String.join(" \u2022 ", item.upgradeTags());
@@ -276,8 +290,8 @@ public final class TradeOverlayRenderer {
                             2
                     );
                     for (FormattedCharSequence seq : tagLines) {
-                        lines.add(new TextLine(seq, PADDING + 4, cursorY, COLOR_UPGRADE_TAG));
-                        cursorY += lineStep;
+                        itemLines.add(new TextLine(seq, PADDING + 4, itemRelY, COLOR_UPGRADE_TAG));
+                        itemRelY += lineStep;
                     }
                 }
 
@@ -298,32 +312,50 @@ public final class TradeOverlayRenderer {
                             2
                     );
                     for (FormattedCharSequence seq : flagLines) {
-                        lines.add(new TextLine(seq, PADDING + 4, cursorY, flagColor));
-                        cursorY += lineStep;
+                        itemLines.add(new TextLine(seq, PADDING + 4, itemRelY, flagColor));
+                        itemRelY += lineStep;
                     }
                 }
 
-                if (i < shownCount - 1) {
-                    cursorY += 2;
+                int itemContentHeight = itemRelY - LINE_GAP;
+                int gapBefore = shownCount > 0 ? (LINE_GAP + 2) : 0;
+                int itemBottomY = cursorY + gapBefore + itemContentHeight;
+                int reservedMoreHeight = (i < items.size() - 1) ? (LINE_GAP + 2 + font.lineHeight) : 0;
+                if (itemBottomY + reservedMoreHeight > maxContentBottomY) {
+                    break;
                 }
+
+                int itemStartY = cursorY + gapBefore;
+                for (TextLine itemLine : itemLines) {
+                    lines.add(new TextLine(
+                            itemLine.sequence(),
+                            itemLine.relX(),
+                            itemStartY + itemLine.relY(),
+                            itemLine.color()
+                    ));
+                }
+                cursorY = itemBottomY;
+                shownCount++;
             }
 
-            if (items.size() > MAX_ITEMS_SHOWN) {
-                cursorY += 2;
-                String moreText = "+ " + (items.size() - MAX_ITEMS_SHOWN) + " more item(s)";
-                lines.add(new TextLine(
-                        Component.literal(truncateToWidth(font, moreText, innerWidth)).getVisualOrderText(),
-                        PADDING,
-                        cursorY,
-                        COLOR_MUTED
-                ));
-                cursorY += font.lineHeight;
-            } else {
-                cursorY -= LINE_GAP;
+            int remaining = items.size() - shownCount;
+            if (remaining > 0) {
+                int moreGap = shownCount > 0 ? (LINE_GAP + 2) : 0;
+                if (cursorY + moreGap + font.lineHeight <= maxContentBottomY) {
+                    cursorY += moreGap;
+                    String moreText = "+ " + remaining + " more item(s)";
+                    lines.add(new TextLine(
+                            Component.literal(truncateToWidth(font, moreText, innerWidth)).getVisualOrderText(),
+                            PADDING,
+                            cursorY,
+                            COLOR_MORE_ITEMS
+                    ));
+                    cursorY += font.lineHeight;
+                }
             }
         }
 
-        int panelHeight = cursorY + PADDING;
+        int panelHeight = Math.min(maxPanelHeight, cursorY + PADDING);
         int panelY = Math.max(6, Math.min(topPos, screen.height - panelHeight - 6));
 
         int borderColor = model.hasUrgentWarning() ? BORDER_URGENT_COLOR : BORDER_NORMAL_COLOR;

@@ -193,7 +193,22 @@ public final class TradeSwapMonitor {
                 && Objects.equals(a.gemstones(), b.gemstones())
                 && Objects.equals(a.dyedColorRgb(), b.dyedColorRgb())
                 && Objects.equals(a.skinId(), b.skinId())
-                && Objects.equals(a.dyeId(), b.dyeId());
+                && Objects.equals(a.dyeId(), b.dyeId())
+                && Objects.equals(a.containerEmpty(), b.containerEmpty())
+                && a.hasRunes() == b.hasRunes()
+                && a.soulbound() == b.soulbound()
+                && a.coopSoulbound() == b.coopSoulbound()
+                && a.unauctionable() == b.unauctionable()
+                && normalizedLore(a).equals(normalizedLore(b));
+    }
+
+    private static List<String> normalizedLore(SkyBlockItemData item) {
+        List<String> lines = item.loreLines();
+        List<String> normalized = new ArrayList<>(lines.size());
+        for (String line : lines) {
+            normalized.add(VisitorMessageParser.stripFormatting(line).trim());
+        }
+        return normalized;
     }
 
     private static String normalizeSkyblockId(String skyblockId) {

@@ -45,30 +45,30 @@ public final class IslandScamDetector {
 
     private static final List<Pattern> COOP_PATTERNS = List.of(
             Pattern.compile(
-                    "^(?:\\[[^\\]]+\\]\\s+)?([A-Za-z0-9_]{1,16})\\s+(?:has\\s+)?invited you to join their (?:SkyBlock\\s+)?Co-op!?$",
+                    "^(?:\\[[^\\]]+\\]\\s+)*([A-Za-z0-9_]{1,16})\\s+(?:has\\s+)?invited you to join their (?:SkyBlock\\s+)?Co-op!?$",
                     Pattern.CASE_INSENSITIVE
             ),
             Pattern.compile(
-                    "^(?:\\[[^\\]]+\\]\\s+)?([A-Za-z0-9_]{1,16})\\s+wants to add you to their (?:SkyBlock\\s+)?Co-op!?$",
+                    "^(?:\\[[^\\]]+\\]\\s+)*([A-Za-z0-9_]{1,16})\\s+wants to add you to their (?:SkyBlock\\s+)?Co-op!?$",
                     Pattern.CASE_INSENSITIVE
             ),
             Pattern.compile(
-                    "^Click here to join (?:\\[[^\\]]+\\]\\s+)?([A-Za-z0-9_]{1,16})'s (?:SkyBlock\\s+)?Co-op!?$",
+                    "^Click here to join (?:\\[[^\\]]+\\]\\s+)*([A-Za-z0-9_]{1,16})'s (?:SkyBlock\\s+)?Co-op!?$",
                     Pattern.CASE_INSENSITIVE
             )
     );
 
     private static final List<Pattern> PARTY_WARP_PATTERNS = List.of(
             Pattern.compile(
-                    "^Party Leader,\\s+(?:\\[[^\\]]+\\]\\s+)?([A-Za-z0-9_]{1,16}),\\s+summoned you to their server\\.?$",
+                    "^Party Leader,\\s+(?:\\[[^\\]]+\\]\\s+)*([A-Za-z0-9_]{1,16}),\\s+summoned you to their server\\.?$",
                     Pattern.CASE_INSENSITIVE
             ),
             Pattern.compile(
-                    "^(?:\\[[^\\]]+\\]\\s+)?([A-Za-z0-9_]{1,16})\\s+warped the party to .+$",
+                    "^(?:\\[[^\\]]+\\]\\s+)*([A-Za-z0-9_]{1,16})\\s+warped the party to .+$",
                     Pattern.CASE_INSENSITIVE
             ),
             Pattern.compile(
-                    "^You were warped to .+ by (?:\\[[^\\]]+\\]\\s+)?([A-Za-z0-9_]{1,16})\\.?$",
+                    "^You were warped to .+ by (?:\\[[^\\]]+\\]\\s+)*([A-Za-z0-9_]{1,16})\\.?$",
                     Pattern.CASE_INSENSITIVE
             )
     );
@@ -81,22 +81,29 @@ public final class IslandScamDetector {
             return Optional.empty();
         }
 
-        String cleaned = VisitorMessageParser.stripFormatting(rawMessage).trim();
-        if (cleaned.isEmpty() || cleaned.contains(":")) {
+        String cleaned = VisitorMessageParser.stripFormatting(rawMessage);
+        if (cleaned.isBlank()) {
             return Optional.empty();
         }
 
-        for (Pattern pattern : COOP_PATTERNS) {
-            Matcher matcher = pattern.matcher(cleaned);
-            if (matcher.matches()) {
-                return Optional.of(new ScamAlert(AlertType.COOP_SCAM, matcher.group(1), COOP_SCAM_REASON));
+        for (String rawLine : cleaned.split("\\R")) {
+            String line = rawLine.trim();
+            if (line.isEmpty() || line.contains(":")) {
+                continue;
             }
-        }
 
-        for (Pattern pattern : PARTY_WARP_PATTERNS) {
-            Matcher matcher = pattern.matcher(cleaned);
-            if (matcher.matches()) {
-                return Optional.of(new ScamAlert(AlertType.PARTY_WARP, matcher.group(1), PARTY_WARP_REASON));
+            for (Pattern pattern : COOP_PATTERNS) {
+                Matcher matcher = pattern.matcher(line);
+                if (matcher.matches()) {
+                    return Optional.of(new ScamAlert(AlertType.COOP_SCAM, matcher.group(1), COOP_SCAM_REASON));
+                }
+            }
+
+            for (Pattern pattern : PARTY_WARP_PATTERNS) {
+                Matcher matcher = pattern.matcher(line);
+                if (matcher.matches()) {
+                    return Optional.of(new ScamAlert(AlertType.PARTY_WARP, matcher.group(1), PARTY_WARP_REASON));
+                }
             }
         }
 

@@ -64,7 +64,8 @@ public final class ItemInspector {
             Pattern.CASE_INSENSITIVE
     );
     private static final Pattern EMPTY_CONTAINER_LORE_PATTERN = Pattern.compile(
-            "(?i)\\b0/\\d+\\b|\\bempty\\b"
+            "\\bempty\\b|^(?:stored|slots|items|cakes):\\s*0/\\d+|^0/\\d+\\s*(?:slots|items|cakes)\\b",
+            Pattern.CASE_INSENSITIVE
     );
 
     private ItemInspector() {
@@ -134,6 +135,7 @@ public final class ItemInspector {
 
         if (isNonBlank(item.dyeId())
                 || upperId.endsWith("_DYE")
+                || upperId.startsWith("DYE_")
                 || anyLoreContains(lowerLoreLines, "apply this dye")) {
             addFlag(flags, ItemFlag.Severity.WARNING, "Dye", "Dye / dyed item");
         }
@@ -273,14 +275,18 @@ public final class ItemInspector {
             }
             int count = uniqueScrolls.size();
             if (count == 0) {
-                if (anyLoreContains(lowerLoreLines, "implosion")) {
-                    count++;
-                }
-                if (anyLoreContains(lowerLoreLines, "wither shield")) {
-                    count++;
-                }
-                if (anyLoreContains(lowerLoreLines, "shadow warp")) {
-                    count++;
+                if (anyLoreContains(lowerLoreLines, "wither impact")) {
+                    count = 3;
+                } else {
+                    if (anyLoreContains(lowerLoreLines, "implosion")) {
+                        count++;
+                    }
+                    if (anyLoreContains(lowerLoreLines, "wither shield")) {
+                        count++;
+                    }
+                    if (anyLoreContains(lowerLoreLines, "shadow warp")) {
+                        count++;
+                    }
                 }
             }
             int scrolls = Math.min(3, count);
@@ -366,10 +372,10 @@ public final class ItemInspector {
             }
         }
 
-        if (isContainerItem(upperId)) {
+        if (isContainerItem(upperId) && !Boolean.FALSE.equals(item.containerEmpty())) {
             boolean emptyLore = false;
             for (String line : loreLines) {
-                if (EMPTY_CONTAINER_LORE_PATTERN.matcher(line).find()) {
+                if (EMPTY_CONTAINER_LORE_PATTERN.matcher(line.trim()).find()) {
                     emptyLore = true;
                     break;
                 }
@@ -454,7 +460,8 @@ public final class ItemInspector {
                 || upperId.contains("SACK")
                 || upperId.contains("NEW_YEAR_CAKE_BAG")
                 || upperId.contains("BASKET_OF_SEEDS")
-                || upperId.contains("NETHER_WART_POUCH");
+                || upperId.contains("NETHER_WART_POUCH")
+                || upperId.contains("BUILDERS_WAND");
     }
 
     private static String toTitleCase(String input) {

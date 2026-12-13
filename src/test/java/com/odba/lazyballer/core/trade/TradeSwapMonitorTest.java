@@ -348,4 +348,123 @@ class TradeSwapMonitorTest {
         assertEquals(-1, result.changes().get(2).slot());
         assertEquals(TradeSwapMonitor.ChangeType.COINS_REDUCED, result.changes().get(2).type());
     }
+
+    @Test
+    void swappingFullContainerForEmptyContainerTriggersItemReplacedAndGuard() {
+        TradeSwapMonitor monitor = new TradeSwapMonitor();
+        SkyBlockItemData fullCakeBag = SkyBlockItemData.builder()
+                .displayName("§dNew Year Cake Bag")
+                .vanillaItemId("minecraft:player_head")
+                .skyblockId("NEW_YEAR_CAKE_BAG")
+                .containerEmpty(false)
+                .loreLines(List.of("§7Cakes: §a54/54"))
+                .build();
+        SkyBlockItemData emptyCakeBag = SkyBlockItemData.builder()
+                .displayName("§dNew Year Cake Bag")
+                .vanillaItemId("minecraft:player_head")
+                .skyblockId("NEW_YEAR_CAKE_BAG")
+                .containerEmpty(true)
+                .loreLines(List.of("§7Cakes: §e0/54"))
+                .build();
+
+        monitor.update(snapshot("Scammer", 1_000L, List.of(new TradeItemSnapshot(5, fullCakeBag)), 0L));
+        TradeSwapMonitor.TradeUpdateResult result = monitor.update(
+                snapshot("Scammer", 2_000L, List.of(new TradeItemSnapshot(5, emptyCakeBag)), 0L)
+        );
+
+        assertTrue(result.criticalAlert());
+        assertTrue(result.guardTriggered());
+        assertEquals(1, result.changes().size());
+        assertEquals(TradeSwapMonitor.ChangeType.ITEM_REPLACED, result.changes().get(0).type());
+        assertTrue(monitor.isAcceptGuarded(2_000L));
+    }
+
+    @Test
+    void swappingForSoulboundRunedUnauctionableOrDifferentLoreTriggersItemReplaced() {
+        TradeSwapMonitor monitor = new TradeSwapMonitor();
+        SkyBlockItemData cleanHyperion = SkyBlockItemData.builder()
+                .displayName("§dHyperion")
+                .skyblockId("HYPERION")
+                .loreLines(List.of("§7Damage: +260"))
+                .build();
+        SkyBlockItemData soulboundHyperion = SkyBlockItemData.builder()
+                .displayName("§dHyperion")
+                .skyblockId("HYPERION")
+                .soulbound(true)
+                .loreLines(List.of("§7Damage: +260"))
+                .build();
+
+        monitor.update(snapshot("Scammer", 1_000L, List.of(new TradeItemSnapshot(5, cleanHyperion)), 0L));
+        TradeSwapMonitor.TradeUpdateResult soulboundResult = monitor.update(
+                snapshot("Scammer", 2_000L, List.of(new TradeItemSnapshot(5, soulboundHyperion)), 0L)
+        );
+        assertTrue(soulboundResult.criticalAlert());
+        assertTrue(soulboundResult.guardTriggered());
+        assertEquals(TradeSwapMonitor.ChangeType.ITEM_REPLACED, soulboundResult.changes().get(0).type());
+        assertTrue(monitor.isAcceptGuarded(2_000L));
+
+        monitor.reset();
+        SkyBlockItemData originalLore = SkyBlockItemData.builder()
+                .displayName("§6Terminator")
+                .skyblockId("TERMINATOR")
+                .loreLines(List.of("§7Line 1", "§7Line 2"))
+                .build();
+        SkyBlockItemData differentLore = SkyBlockItemData.builder()
+                .displayName("§6Terminator")
+                .skyblockId("TERMINATOR")
+                .loreLines(List.of("§7Line 1", "§cDifferent Line 2"))
+                .build();
+
+        monitor.update(snapshot("Scammer", 3_000L, List.of(new TradeItemSnapshot(6, originalLore)), 0L));
+        TradeSwapMonitor.TradeUpdateResult loreResult = monitor.update(
+                snapshot("Scammer", 4_000L, List.of(new TradeItemSnapshot(6, differentLore)), 0L)
+        );
+        assertTrue(loreResult.criticalAlert());
+        assertTrue(loreResult.guardTriggered());
+        assertEquals(TradeSwapMonitor.ChangeType.ITEM_REPLACED, loreResult.changes().get(0).type());
+        assertTrue(monitor.isAcceptGuarded(4_000L));
+
+        monitor.reset();
+        SkyBlockItemData noExtraFlags = SkyBlockItemData.builder()
+                .displayName("§6Armor")
+                .skyblockId("NECRON_CHESTPLATE")
+                .build();
+        SkyBlockItemData runedCoopUnauctionable = SkyBlockItemData.builder()
+                .displayName("§6Armor")
+                .skyblockId("NECRON_CHESTPLATE")
+                .hasRunes(true)
+                .coopSoulbound(true)
+                .unauctionable(true)
+                .build();
+        monitor.update(snapshot("Scammer", 5_000L, List.of(new TradeItemSnapshot(7, noExtraFlags)), 0L));
+        TradeSwapMonitor.TradeUpdateResult flagResult = monitor.update(
+                snapshot("Scammer", 6_000L, List.of(new TradeItemSnapshot(7, runedCoopUnauctionable)), 0L)
+        );
+        assertTrue(flagResult.criticalAlert());
+        assertEquals(TradeSwapMonitor.ChangeType.ITEM_REPLACED, flagResult.changes().get(0).type());
+    }
+
+    @Test
+    void formattingOnlyLoreDifferenceDoesNotTriggerSwapAlert() {
+        TradeSwapMonitor monitor = new TradeSwapMonitor();
+        SkyBlockItemData itemA = SkyBlockItemData.builder()
+                .displayName("§dHyperion")
+                .skyblockId("HYPERION")
+                .loreLines(List.of("§7Damage: §c+260"))
+                .build();
+        SkyBlockItemData itemB = SkyBlockItemData.builder()
+                .displayName("§dHyperion")
+                .skyblockId("HYPERION")
+                .loreLines(List.of("  §7Damage: §a+260  "))
+                .build();
+
+        monitor.update(snapshot("Trader", 1_000L, List.of(new TradeItemSnapshot(5, itemA)), 0L));
+        TradeSwapMonitor.TradeUpdateResult result = monitor.update(
+                snapshot("Trader", 2_000L, List.of(new TradeItemSnapshot(5, itemB)), 0L)
+        );
+
+        assertFalse(result.criticalAlert());
+        assertFalse(result.guardTriggered());
+        assertTrue(result.changes().isEmpty());
+    }
 }

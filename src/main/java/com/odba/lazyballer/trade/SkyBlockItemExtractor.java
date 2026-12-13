@@ -39,9 +39,12 @@ public final class SkyBlockItemExtractor {
 
     private static final List<String> CONTAINER_DATA_KEYS = List.of(
             "backpack_data",
-            "new_year_cake_bag_data",
+            "small_backpack_data",
+            "medium_backpack_data",
+            "large_backpack_data",
             "greater_backpack_data",
-            "jumbo_backpack_data"
+            "jumbo_backpack_data",
+            "new_year_cake_bag_data"
     );
 
     private SkyBlockItemExtractor() {
@@ -101,9 +104,10 @@ public final class SkyBlockItemExtractor {
             int hotPotatoCount = attrs.getIntOr("hot_potato_count", 0);
             int artOfWarCount = attrs.getIntOr("art_of_war_count", 0);
             int rarityUpgrades = attrs.getIntOr("rarity_upgrades", 0);
-            int upgradeLevel = attrs.contains("upgrade_level")
-                    ? attrs.getIntOr("upgrade_level", 0)
-                    : attrs.getIntOr("dungeon_item_level", 0);
+            int upgradeLevel = Math.max(
+                    attrs.getIntOr("upgrade_level", 0),
+                    attrs.getIntOr("dungeon_item_level", 0)
+            );
 
             CompoundTag enchTag = attrs.getCompoundOrEmpty("enchantments");
             Map<String, Integer> enchantments = new LinkedHashMap<>();

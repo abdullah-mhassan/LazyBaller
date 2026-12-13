@@ -101,4 +101,30 @@ class IslandScamDetectorTest {
         assertEquals("", alert.offender());
         assertEquals("", alert.reason());
     }
+
+    @Test
+    void detectsDoublePrefixAndMultiLineScamMessages() {
+        Optional<IslandScamDetector.ScamAlert> doublePrefix = IslandScamDetector.detect(
+                "[SkyBlock] [MVP+] Scammer invited you to join their Co-op!"
+        );
+        assertTrue(doublePrefix.isPresent());
+        assertEquals(IslandScamDetector.AlertType.COOP_SCAM, doublePrefix.get().type());
+        assertEquals("Scammer", doublePrefix.get().offender());
+
+        Optional<IslandScamDetector.ScamAlert> multiLine = IslandScamDetector.detect(
+                "§9----------------------------------------------------\n"
+                        + "§e[SkyBlock] §b[MVP+] §aShadyUser §ehas invited you to join their SkyBlock Co-op!\n"
+                        + "§6Click here to accept!\n"
+                        + "§9----------------------------------------------------"
+        );
+        assertTrue(multiLine.isPresent());
+        assertEquals(IslandScamDetector.AlertType.COOP_SCAM, multiLine.get().type());
+        assertEquals("ShadyUser", multiLine.get().offender());
+
+        Optional<IslandScamDetector.ScamAlert> spoofedMultiLine = IslandScamDetector.detect(
+                "From [MVP+] Scammer: hey\n"
+                        + "Scammer: Click here to join Scammer's Co-op!"
+        );
+        assertEquals(Optional.empty(), spoofedMultiLine);
+    }
 }

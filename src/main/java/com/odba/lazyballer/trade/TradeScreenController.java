@@ -29,6 +29,7 @@ import com.odba.lazyballer.gui.TradeOverlayRenderer;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents;
 import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.ContainerScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -68,7 +69,9 @@ public final class TradeScreenController {
 
         ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
             LazyBallerConfig config = LazyBallerConfig.getInstance();
-            if (!(screen instanceof ContainerScreen containerScreen) || !config.enabled) {
+            if (!(screen instanceof ContainerScreen containerScreen)
+                    || !config.enabled
+                    || containerScreen.getMenu().getRowCount() < 5) {
                 return;
             }
 
@@ -99,49 +102,10 @@ public final class TradeScreenController {
                 }
             }
 
-            ScreenEvents.afterTick(screen).register(s -> {
-                LazyBallerConfig tickConfig = LazyBallerConfig.getInstance();
-                if (!tickConfig.enabled) {
-                    latestSnapshot = null;
-                    latestOverlayModel = null;
-                    return;
-                }
-
-                long now = System.currentTimeMillis();
-                Map<Integer, SkyBlockItemData> slotMap = new HashMap<>();
-                for (Slot slot : containerScreen.getMenu().slots) {
-                    if (slot.index >= 0 && slot.index < TRADE_SLOT_LIMIT) {
-                        SkyBlockItemData extracted = SkyBlockItemExtractor.extract(slot.getItem());
-                        if (extracted != null) {
-                            slotMap.put(slot.index, extracted);
-                        }
-                    }
-                }
-
-                TradeMenuSnapshot snapshot = TradeMenuParser.parse(counterparty, slotMap, now);
-                latestSnapshot = snapshot;
-
-                TradeSwapMonitor.TradeUpdateResult update = SWAP_MONITOR.update(snapshot);
-                if (tickConfig.tradeSwapShieldEnabled && update.criticalAlert() && client.player != null) {
-                    client.player.playSound(SoundEvents.VILLAGER_NO, 1.0F, 0.7F);
-                    MutableComponent alertMessage = Component.literal(
-                                    "[LazyBaller] TRADE ALERT (" + counterparty + "): ")
-                            .withStyle(ChatFormatting.RED, ChatFormatting.BOLD);
-                    List<TradeSwapMonitor.TradeChange> changes = update.changes();
-                    for (int i = 0; i < changes.size(); i++) {
-                        if (i > 0) {
-                            alertMessage.append(Component.literal(" | ").withStyle(ChatFormatting.DARK_RED));
-                        }
-                        alertMessage.append(Component.literal(changes.get(i).summary())
-                                .withStyle(ChatFormatting.YELLOW));
-                    }
-                    client.player.sendSystemMessage(alertMessage);
-                }
-
-                latestOverlayModel = buildOverlayModel(snapshot, counterparty, tickConfig, now);
-            });
+            ScreenEvents.afterTick(screen).register(s -> syncTradeState(client, containerScreen, counterparty));
 
             ScreenMouseEvents.allowMouseClick(screen).register((s, event) -> {
+                syncTradeState(client, containerScreen, counterparty);
                 LazyBallerConfig clickConfig = LazyBallerConfig.getInstance();
                 if (!clickConfig.enabled || !clickConfig.tradeSwapShieldEnabled) {
                     return true;
@@ -161,10 +125,10 @@ public final class TradeScreenController {
                     if (slot.index == TradeMenuParser.ACCEPT_SLOT) {
                         int slotLeft = leftPos + slot.x;
                         int slotTop = topPos + slot.y;
-                        if (event.x() >= slotLeft
-                                && event.x() <= slotLeft + 16
-                                && event.y() >= slotTop
-                                && event.y() <= slotTop + 16
+                        if (event.x() >= slotLeft - 1
+                                && event.x() < slotLeft + 17
+                                && event.y() >= slotTop - 1
+                                && event.y() < slotTop + 17
                                 && TradeMenuParser.isAcceptSlot(
                                         slot.index,
                                         slot.getItem().getHoverName().getString()
@@ -209,6 +173,52 @@ public final class TradeScreenController {
                 warnedBlacklistCounterparty = null;
             });
         });
+    }
+
+    private static void syncTradeState(
+            Minecraft client,
+            ContainerScreen containerScreen,
+            String counterparty
+    ) {
+        LazyBallerConfig config = LazyBallerConfig.getInstance();
+        if (!config.enabled) {
+            latestSnapshot = null;
+            latestOverlayModel = null;
+            return;
+        }
+
+        long now = System.currentTimeMillis();
+        Map<Integer, SkyBlockItemData> slotMap = new HashMap<>();
+        for (Slot slot : containerScreen.getMenu().slots) {
+            if (slot.index >= 0 && slot.index < TRADE_SLOT_LIMIT) {
+                SkyBlockItemData extracted = SkyBlockItemExtractor.extract(slot.getItem());
+                if (extracted != null) {
+                    slotMap.put(slot.index, extracted);
+                }
+            }
+        }
+
+        TradeMenuSnapshot snapshot = TradeMenuParser.parse(counterparty, slotMap, now);
+        latestSnapshot = snapshot;
+
+        TradeSwapMonitor.TradeUpdateResult update = SWAP_MONITOR.update(snapshot);
+        if (config.tradeSwapShieldEnabled && update.criticalAlert() && client.player != null) {
+            client.player.playSound(SoundEvents.VILLAGER_NO, 1.0F, 0.7F);
+            MutableComponent alertMessage = Component.literal(
+                            "[LazyBaller] TRADE ALERT (" + counterparty + "): ")
+                    .withStyle(ChatFormatting.RED, ChatFormatting.BOLD);
+            List<TradeSwapMonitor.TradeChange> changes = update.changes();
+            for (int i = 0; i < changes.size(); i++) {
+                if (i > 0) {
+                    alertMessage.append(Component.literal(" | ").withStyle(ChatFormatting.DARK_RED));
+                }
+                alertMessage.append(Component.literal(changes.get(i).summary())
+                        .withStyle(ChatFormatting.YELLOW));
+            }
+            client.player.sendSystemMessage(alertMessage);
+        }
+
+        latestOverlayModel = buildOverlayModel(snapshot, counterparty, config, now);
     }
 
     private static TradeSummaryFormatter.TradeOverlayModel buildOverlayModel(

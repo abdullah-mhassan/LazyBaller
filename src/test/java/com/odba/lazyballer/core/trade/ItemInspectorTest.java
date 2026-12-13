@@ -385,6 +385,42 @@ class ItemInspectorTest {
                 .loreLines(List.of("§7Cakes: §a54/54"))
                 .build();
         assertFalse(ItemInspector.inspect(fullCakeBag).hasDanger());
+
+        SkyBlockItemData nonEmptySackWithZeroResourceLine = SkyBlockItemData.builder()
+                .skyblockId("LARGE_MINING_SACK")
+                .loreLines(List.of(
+                        "§7Coal: §e0/20,160",
+                        "§7Diamond: §a500/20,160"
+                ))
+                .build();
+        assertFalse(ItemInspector.inspect(nonEmptySackWithZeroResourceLine).hasDanger());
+
+        SkyBlockItemData emptyBuildersWand = SkyBlockItemData.builder()
+                .skyblockId("BUILDERS_WAND")
+                .loreLines(List.of("§7Empty"))
+                .build();
+        ItemInspectionResult wandRes = ItemInspector.inspect(emptyBuildersWand);
+        assertTrue(wandRes.hasDanger());
+        assertFlag(wandRes, ItemFlag.Severity.DANGER, "Empty Container");
+    }
+
+    @Test
+    void detectsWitherImpactLoreAsThreeScrollsWithoutDangerAndDetectsDyePrefix() {
+        SkyBlockItemData witherImpactHyperion = SkyBlockItemData.builder()
+                .displayName("§dHeroic Hyperion §6✪✪✪✪✪")
+                .skyblockId("HYPERION")
+                .loreLines(List.of("§6Item Ability: Wither Impact  §e§lRIGHT CLICK"))
+                .build();
+        ItemInspectionResult hypeRes = ItemInspector.inspect(witherImpactHyperion);
+        assertFalse(hypeRes.hasDanger());
+        assertTrue(hypeRes.upgradeTags().contains("3/3 Scrolls"));
+        assertTrue(hypeRes.flags().isEmpty());
+
+        SkyBlockItemData dyeByPrefix = SkyBlockItemData.builder()
+                .skyblockId("DYE_HOLLY")
+                .displayName("§2Holly Dye")
+                .build();
+        assertFlag(ItemInspector.inspect(dyeByPrefix), ItemFlag.Severity.WARNING, "Dye");
     }
 
     private static void assertFlag(ItemInspectionResult result, ItemFlag.Severity severity, String label) {

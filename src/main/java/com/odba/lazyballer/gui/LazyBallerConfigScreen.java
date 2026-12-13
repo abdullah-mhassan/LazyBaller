@@ -16,6 +16,8 @@ public class LazyBallerConfigScreen extends Screen {
     private final Screen parent;
     private final LazyBallerConfig config;
 
+    private ConfigTab selectedTab = ConfigTab.defaultTab();
+
     private boolean bindingAcceptKey = false;
     private boolean bindingDeclineKey = false;
 
@@ -33,70 +35,113 @@ public class LazyBallerConfigScreen extends Screen {
 
     @Override
     protected void init() {
+        cancelPendingKeyBinding();
         this.bindingAcceptKey = false;
         this.bindingDeclineKey = false;
+        this.enabledButton = null;
+        this.acceptKeyButton = null;
+        this.declineKeyButton = null;
+        this.updateCheckerButton = null;
+        this.betaUpdatesButton = null;
 
         int centerX = this.width / 2;
-        int startY = Math.max(38, Math.min(50, (this.height - 150) / 2));
+
+        ConfigTab[] tabs = ConfigTab.values();
+        int tabY = 36;
+        int tabHeight = 20;
+        int tabGap = 6;
+        int tabWidth = Math.clamp((this.width - 40 - tabGap * (tabs.length - 1)) / tabs.length, 58, 90);
+        int totalTabsWidth = tabs.length * tabWidth + tabGap * (tabs.length - 1);
+        int tabStartX = centerX - totalTabsWidth / 2;
+
+        for (int i = 0; i < tabs.length; i++) {
+            ConfigTab tab = tabs[i];
+            boolean selected = tab == this.selectedTab;
+            Component tabTitle = selected
+                    ? Component.literal(tab.title()).withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD)
+                    : Component.literal(tab.title());
+            Button tabButton = Button.builder(tabTitle, button -> selectTab(tab))
+                    .bounds(tabStartX + i * (tabWidth + tabGap), tabY, tabWidth, tabHeight)
+                    .build();
+            tabButton.active = !selected;
+            this.addRenderableWidget(tabButton);
+        }
+
+        int contentY = Math.max(74, Math.min(92, (this.height - 96) / 2));
         int buttonWidth = 200;
         int buttonHeight = 20;
         int gap = 24;
 
-        // 1. Mod Enabled Toggle
-        this.enabledButton = Button.builder(getEnabledText(), button -> {
-            cancelPendingKeyBinding();
-            config.enabled = !config.enabled;
-            if (!config.enabled && this.minecraft != null) {
-                LazyBallerClient.clearActivePrompt(this.minecraft);
+        switch (this.selectedTab) {
+            case GENERAL -> {
+                this.enabledButton = Button.builder(getEnabledText(), button -> {
+                    cancelPendingKeyBinding();
+                    config.enabled = !config.enabled;
+                    if (!config.enabled && this.minecraft != null) {
+                        LazyBallerClient.clearActivePrompt(this.minecraft);
+                    }
+                    button.setMessage(getEnabledText());
+                }).bounds(centerX - buttonWidth / 2, contentY, buttonWidth, buttonHeight).build();
+                this.addRenderableWidget(this.enabledButton);
             }
-            button.setMessage(getEnabledText());
-        }).bounds(centerX - buttonWidth / 2, startY, buttonWidth, buttonHeight).build();
-        this.addRenderableWidget(this.enabledButton);
+            case VISITORS -> {
+                this.acceptKeyButton = Button.builder(getAcceptText(), button -> {
+                    bindingAcceptKey = true;
+                    bindingDeclineKey = false;
+                    button.setMessage(Component.literal("> PRESS A KEY <").withStyle(ChatFormatting.YELLOW, ChatFormatting.BOLD));
+                    if (this.declineKeyButton != null) {
+                        this.declineKeyButton.setMessage(getDeclineText());
+                    }
+                }).bounds(centerX - buttonWidth / 2, contentY, buttonWidth, buttonHeight).build();
+                this.addRenderableWidget(this.acceptKeyButton);
 
-        // 2. Bind Accept Key
-        this.acceptKeyButton = Button.builder(getAcceptText(), button -> {
-            bindingAcceptKey = true;
-            bindingDeclineKey = false;
-            button.setMessage(Component.literal("> PRESS A KEY <").withStyle(ChatFormatting.YELLOW, ChatFormatting.BOLD));
-            this.declineKeyButton.setMessage(getDeclineText());
-        }).bounds(centerX - buttonWidth / 2, startY + gap, buttonWidth, buttonHeight).build();
-        this.addRenderableWidget(this.acceptKeyButton);
+                this.declineKeyButton = Button.builder(getDeclineText(), button -> {
+                    bindingDeclineKey = true;
+                    bindingAcceptKey = false;
+                    button.setMessage(Component.literal("> PRESS A KEY <").withStyle(ChatFormatting.YELLOW, ChatFormatting.BOLD));
+                    if (this.acceptKeyButton != null) {
+                        this.acceptKeyButton.setMessage(getAcceptText());
+                    }
+                }).bounds(centerX - buttonWidth / 2, contentY + gap, buttonWidth, buttonHeight).build();
+                this.addRenderableWidget(this.declineKeyButton);
+            }
+            case UPDATES -> {
+                this.updateCheckerButton = Button.builder(getUpdateCheckerText(), button -> {
+                    cancelPendingKeyBinding();
+                    config.checkForUpdates = !config.checkForUpdates;
+                    button.setMessage(getUpdateCheckerText());
+                }).bounds(centerX - buttonWidth / 2, contentY, buttonWidth, buttonHeight).build();
+                this.addRenderableWidget(this.updateCheckerButton);
 
-        // 3. Bind Decline Key
-        this.declineKeyButton = Button.builder(getDeclineText(), button -> {
-            bindingDeclineKey = true;
-            bindingAcceptKey = false;
-            button.setMessage(Component.literal("> PRESS A KEY <").withStyle(ChatFormatting.YELLOW, ChatFormatting.BOLD));
-            this.acceptKeyButton.setMessage(getAcceptText());
-        }).bounds(centerX - buttonWidth / 2, startY + gap * 2, buttonWidth, buttonHeight).build();
-        this.addRenderableWidget(this.declineKeyButton);
+                this.betaUpdatesButton = Button.builder(getBetaUpdatesText(), button -> {
+                    cancelPendingKeyBinding();
+                    config.notifyBetaUpdates = !config.notifyBetaUpdates;
+                    button.setMessage(getBetaUpdatesText());
+                }).bounds(centerX - buttonWidth / 2, contentY + gap, buttonWidth, buttonHeight).build();
+                this.addRenderableWidget(this.betaUpdatesButton);
+            }
+        }
 
-        // 4. Update Checker Toggle
-        this.updateCheckerButton = Button.builder(getUpdateCheckerText(), button -> {
-            cancelPendingKeyBinding();
-            config.checkForUpdates = !config.checkForUpdates;
-            button.setMessage(getUpdateCheckerText());
-        }).bounds(centerX - buttonWidth / 2, startY + gap * 3, buttonWidth, buttonHeight).build();
-        this.addRenderableWidget(this.updateCheckerButton);
-
-        // 5. Beta Updates Toggle
-        this.betaUpdatesButton = Button.builder(getBetaUpdatesText(), button -> {
-            cancelPendingKeyBinding();
-            config.notifyBetaUpdates = !config.notifyBetaUpdates;
-            button.setMessage(getBetaUpdatesText());
-        }).bounds(centerX - buttonWidth / 2, startY + gap * 4, buttonWidth, buttonHeight).build();
-        this.addRenderableWidget(this.betaUpdatesButton);
-
-        // 6. Done Button
+        // Done Button
         this.addRenderableWidget(Button.builder(Component.literal("Done"), button -> {
             cancelPendingKeyBinding();
             this.onClose();
         }).bounds(centerX - buttonWidth / 2, this.height - 30, buttonWidth, buttonHeight).build());
     }
 
+    private void selectTab(ConfigTab tab) {
+        if (tab == null || tab == this.selectedTab) {
+            return;
+        }
+        cancelPendingKeyBinding();
+        this.selectedTab = tab;
+        this.clearWidgets();
+        this.init();
+    }
+
     @Override
     public boolean keyPressed(KeyEvent event) {
-        if (bindingAcceptKey || bindingDeclineKey) {
+        if (this.selectedTab == ConfigTab.VISITORS && (bindingAcceptKey || bindingDeclineKey)) {
             InputConstants.Key pressed = InputConstants.getKey(event);
             InputConstants.Key escapeKey = InputConstants.getKey("key.keyboard.escape");
             if (!pressed.equals(escapeKey) && !pressed.equals(InputConstants.UNKNOWN)) {
@@ -127,11 +172,14 @@ public class LazyBallerConfigScreen extends Screen {
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         super.extractRenderState(graphics, mouseX, mouseY, partialTick);
-        graphics.centeredText(this.font, this.title, this.width / 2, 20, 0xFFFFFFFF);
+        graphics.centeredText(this.font, this.title, this.width / 2, 16, 0xFFFFFFFF);
+        int dividerHalf = Math.min(140, Math.max(80, (this.width - 40) / 2));
+        graphics.fill(this.width / 2 - dividerHalf, 62, this.width / 2 + dividerHalf, 63, 0x44FFFFFF);
     }
 
     @Override
     public void onClose() {
+        cancelPendingKeyBinding();
         persistSettings();
         if (this.minecraft != null && this.minecraft.gui != null) {
             this.minecraft.gui.setScreen(this.parent);

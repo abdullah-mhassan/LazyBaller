@@ -39,7 +39,9 @@ import java.util.Map;
 public class LazyBallerConfig {
     private static final Logger LOGGER = LoggerFactory.getLogger("lazyballer");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    public static final int CURRENT_CONFIG_VERSION = 2;
 
+    public int configVersion = 0;
     public boolean enabled = true;
     public boolean checkForUpdates = true;
     public boolean notifyBetaUpdates = true;
@@ -135,6 +137,22 @@ public class LazyBallerConfig {
         }
     }
 
+    public boolean migrateIfNeeded() {
+        if (this.configVersion < CURRENT_CONFIG_VERSION) {
+            this.notifyBetaUpdates = true;
+            this.configVersion = CURRENT_CONFIG_VERSION;
+            return true;
+        }
+        return false;
+    }
+
+    private static LazyBallerConfig newDefaultConfig() {
+        LazyBallerConfig defaults = new LazyBallerConfig();
+        defaults.configVersion = CURRENT_CONFIG_VERSION;
+        defaults.sanitize();
+        return defaults;
+    }
+
     private static Path defaultConfigPath() {
         return FabricLoader.getInstance().getConfigDir().resolve("lazyballer.json");
     }
@@ -152,7 +170,7 @@ public class LazyBallerConfig {
 
     public static void save() {
         if (instance == null) {
-            instance = new LazyBallerConfig();
+            instance = newDefaultConfig();
         }
         save(instance, defaultConfigPath());
     }
@@ -160,7 +178,7 @@ public class LazyBallerConfig {
     public static LazyBallerConfig load(Path configPath) {
         if (configPath == null) {
             LOGGER.warn("LazyBaller config path is null, using defaults");
-            return new LazyBallerConfig();
+            return newDefaultConfig();
         }
 
         if (Files.exists(configPath)) {
@@ -168,17 +186,21 @@ public class LazyBallerConfig {
                 LazyBallerConfig loaded = GSON.fromJson(reader, LazyBallerConfig.class);
                 if (loaded == null) {
                     LOGGER.warn("LazyBaller config at {} was empty or null, using defaults", configPath);
-                    return new LazyBallerConfig();
+                    return newDefaultConfig();
                 }
+                boolean migrated = loaded.migrateIfNeeded();
                 loaded.sanitize();
+                if (migrated) {
+                    save(loaded, configPath);
+                }
                 return loaded;
             } catch (Exception e) {
                 LOGGER.warn("Failed to load LazyBaller config from {}, using defaults", configPath, e);
-                return new LazyBallerConfig();
+                return newDefaultConfig();
             }
         }
 
-        LazyBallerConfig defaults = new LazyBallerConfig();
+        LazyBallerConfig defaults = newDefaultConfig();
         save(defaults, configPath);
         return defaults;
     }
@@ -189,7 +211,10 @@ public class LazyBallerConfig {
             return;
         }
 
-        LazyBallerConfig toSave = config != null ? config : new LazyBallerConfig();
+        LazyBallerConfig toSave = config != null ? config : newDefaultConfig();
+        if (toSave.configVersion < CURRENT_CONFIG_VERSION) {
+            toSave.configVersion = CURRENT_CONFIG_VERSION;
+        }
         toSave.sanitize();
         try {
             Path parent = configPath.getParent();

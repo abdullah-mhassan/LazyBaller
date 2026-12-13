@@ -27,12 +27,19 @@ class ConfigTabTest {
     void definesTabsInExpectedOrderWithReadableTitles() {
         ConfigTab[] tabs = ConfigTab.values();
         assertArrayEquals(
-                new ConfigTab[]{ConfigTab.GENERAL, ConfigTab.VISITORS, ConfigTab.ADS_AND_CHAT, ConfigTab.UPDATES},
+                new ConfigTab[]{
+                        ConfigTab.GENERAL,
+                        ConfigTab.VISITORS,
+                        ConfigTab.ADS_AND_CHAT,
+                        ConfigTab.TRADE_SHIELD,
+                        ConfigTab.UPDATES
+                },
                 tabs
         );
         assertEquals("General", ConfigTab.GENERAL.title());
         assertEquals("Visitors", ConfigTab.VISITORS.title());
         assertEquals("Ads & Chat", ConfigTab.ADS_AND_CHAT.title());
+        assertEquals("Trade Shield", ConfigTab.TRADE_SHIELD.title());
         assertEquals("Updates", ConfigTab.UPDATES.title());
     }
 

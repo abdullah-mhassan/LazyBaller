@@ -464,4 +464,90 @@ class LazyBallerConfigTest {
         assertTrue(loaded.checkForUpdates);
         assertTrue(loaded.notifyBetaUpdates);
     }
+
+    @Test
+    void newConfigInstancePopulatesTradeShieldDefaults() {
+        LazyBallerConfig config = new LazyBallerConfig();
+
+        assertTrue(config.tradeSwapShieldEnabled);
+        assertTrue(config.tradeSummaryOverlayEnabled);
+        assertTrue(config.itemInspectorEnabled);
+        assertTrue(config.blacklistTradeWarningEnabled);
+        assertTrue(config.islandScamGuardEnabled);
+        assertTrue(config.maxSpendGuardEnabled);
+        assertEquals(40, config.maxSpendPercent);
+        assertEquals(2, LazyBallerConfig.CURRENT_CONFIG_VERSION);
+    }
+
+    @Test
+    void sanitizeClampsMaxSpendPercentBetween5And100() {
+        LazyBallerConfig lowConfig = new LazyBallerConfig();
+        lowConfig.maxSpendPercent = 0;
+        lowConfig.sanitize();
+        assertEquals(5, lowConfig.maxSpendPercent);
+
+        LazyBallerConfig negativeConfig = new LazyBallerConfig();
+        negativeConfig.maxSpendPercent = -25;
+        negativeConfig.sanitize();
+        assertEquals(5, negativeConfig.maxSpendPercent);
+
+        LazyBallerConfig highConfig = new LazyBallerConfig();
+        highConfig.maxSpendPercent = 150;
+        highConfig.sanitize();
+        assertEquals(100, highConfig.maxSpendPercent);
+
+        LazyBallerConfig validConfig = new LazyBallerConfig();
+        validConfig.maxSpendPercent = 60;
+        validConfig.sanitize();
+        assertEquals(60, validConfig.maxSpendPercent);
+    }
+
+    @Test
+    void savesAndReloadsTradeShieldFieldsRoundTrip() {
+        Path configPath = tempDir.resolve("lazyballer.json");
+        LazyBallerConfig config = new LazyBallerConfig();
+        config.tradeSwapShieldEnabled = false;
+        config.tradeSummaryOverlayEnabled = false;
+        config.itemInspectorEnabled = false;
+        config.blacklistTradeWarningEnabled = false;
+        config.islandScamGuardEnabled = false;
+        config.maxSpendGuardEnabled = false;
+        config.maxSpendPercent = 75;
+
+        LazyBallerConfig.save(config, configPath);
+        LazyBallerConfig reloaded = LazyBallerConfig.load(configPath);
+
+        assertFalse(reloaded.tradeSwapShieldEnabled);
+        assertFalse(reloaded.tradeSummaryOverlayEnabled);
+        assertFalse(reloaded.itemInspectorEnabled);
+        assertFalse(reloaded.blacklistTradeWarningEnabled);
+        assertFalse(reloaded.islandScamGuardEnabled);
+        assertFalse(reloaded.maxSpendGuardEnabled);
+        assertEquals(75, reloaded.maxSpendPercent);
+    }
+
+    @Test
+    void loadsLegacyJsonMissingTradeShieldFieldsWithDefaults() throws Exception {
+        Path configPath = tempDir.resolve("lazyballer.json");
+        Files.writeString(configPath, """
+                {
+                  "configVersion": 2,
+                  "enabled": true,
+                  "checkForUpdates": true,
+                  "notifyBetaUpdates": false
+                }
+                """, StandardCharsets.UTF_8);
+
+        LazyBallerConfig loaded = LazyBallerConfig.load(configPath);
+
+        assertFalse(loaded.notifyBetaUpdates);
+        assertEquals(2, loaded.configVersion);
+        assertTrue(loaded.tradeSwapShieldEnabled);
+        assertTrue(loaded.tradeSummaryOverlayEnabled);
+        assertTrue(loaded.itemInspectorEnabled);
+        assertTrue(loaded.blacklistTradeWarningEnabled);
+        assertTrue(loaded.islandScamGuardEnabled);
+        assertTrue(loaded.maxSpendGuardEnabled);
+        assertEquals(40, loaded.maxSpendPercent);
+    }
 }

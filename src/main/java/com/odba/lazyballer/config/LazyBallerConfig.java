@@ -59,6 +59,14 @@ public class LazyBallerConfig {
     public boolean focusModeEnabled = false;
     public Map<String, String> quickReplies = defaultQuickReplies();
 
+    public boolean tradeSwapShieldEnabled = true;
+    public boolean tradeSummaryOverlayEnabled = true;
+    public boolean itemInspectorEnabled = true;
+    public boolean blacklistTradeWarningEnabled = true;
+    public boolean islandScamGuardEnabled = true;
+    public boolean maxSpendGuardEnabled = true;
+    public int maxSpendPercent = 40;
+
     private static LazyBallerConfig instance;
 
     private static List<String> defaultAdTemplates() {
@@ -80,6 +88,7 @@ public class LazyBallerConfig {
 
     public void sanitize() {
         adCooldownSeconds = Math.clamp(adCooldownSeconds, 0, 300);
+        maxSpendPercent = Math.clamp(maxSpendPercent, 5, 100);
 
         if (adDeliveryMode == null) {
             adDeliveryMode = AdDeliveryMode.CHAT_PREFILL;

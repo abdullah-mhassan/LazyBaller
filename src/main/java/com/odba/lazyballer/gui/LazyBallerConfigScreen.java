@@ -16,6 +16,7 @@ import net.minecraft.network.chat.Component;
 public class LazyBallerConfigScreen extends Screen {
 
     private static final int[] COOLDOWN_PRESETS = {0, 10, 15, 20, 30, 45, 60};
+    private static final int[] MAX_SPEND_PRESETS = {20, 30, 40, 50, 60, 75, 100};
 
     private final Screen parent;
     private final LazyBallerConfig config;
@@ -34,6 +35,13 @@ public class LazyBallerConfigScreen extends Screen {
     private Button adCooldownButton;
     private EditBox budgetEditBox;
     private EditBox ignOverrideEditBox;
+    private Button tradeSwapShieldButton;
+    private Button tradeSummaryOverlayButton;
+    private Button itemInspectorButton;
+    private Button blacklistTradeWarningButton;
+    private Button islandScamGuardButton;
+    private Button maxSpendGuardButton;
+    private Button maxSpendPercentButton;
     private Button updateCheckerButton;
     private Button betaUpdatesButton;
 
@@ -57,6 +65,13 @@ public class LazyBallerConfigScreen extends Screen {
         this.adCooldownButton = null;
         this.budgetEditBox = null;
         this.ignOverrideEditBox = null;
+        this.tradeSwapShieldButton = null;
+        this.tradeSummaryOverlayButton = null;
+        this.itemInspectorButton = null;
+        this.blacklistTradeWarningButton = null;
+        this.islandScamGuardButton = null;
+        this.maxSpendGuardButton = null;
+        this.maxSpendPercentButton = null;
         this.updateCheckerButton = null;
         this.betaUpdatesButton = null;
 
@@ -66,7 +81,7 @@ public class LazyBallerConfigScreen extends Screen {
         int tabY = 36;
         int tabHeight = 20;
         int tabGap = 6;
-        int tabWidth = Math.clamp((this.width - 40 - tabGap * (tabs.length - 1)) / tabs.length, 58, 90);
+        int tabWidth = Math.clamp((this.width - 40 - tabGap * (tabs.length - 1)) / tabs.length, 58, 92);
         int totalTabsWidth = tabs.length * tabWidth + tabGap * (tabs.length - 1);
         int tabStartX = centerX - totalTabsWidth / 2;
 
@@ -179,6 +194,55 @@ public class LazyBallerConfigScreen extends Screen {
                 this.ignOverrideEditBox.setResponder(val -> config.adIgnOverride = val);
                 this.addRenderableWidget(this.ignOverrideEditBox);
             }
+            case TRADE_SHIELD -> {
+                int colWidth = 155;
+                int colGap = 8;
+                int leftColX = centerX - (colWidth * 2 + colGap) / 2;
+                int rightColX = leftColX + colWidth + colGap;
+                int shieldY = Math.max(70, Math.min(84, (this.height - 130) / 2));
+
+                this.tradeSwapShieldButton = Button.builder(getTradeSwapShieldText(), button -> {
+                    config.tradeSwapShieldEnabled = !config.tradeSwapShieldEnabled;
+                    button.setMessage(getTradeSwapShieldText());
+                }).bounds(leftColX, shieldY, colWidth, buttonHeight).build();
+                this.addRenderableWidget(this.tradeSwapShieldButton);
+
+                this.tradeSummaryOverlayButton = Button.builder(getTradeSummaryOverlayText(), button -> {
+                    config.tradeSummaryOverlayEnabled = !config.tradeSummaryOverlayEnabled;
+                    button.setMessage(getTradeSummaryOverlayText());
+                }).bounds(rightColX, shieldY, colWidth, buttonHeight).build();
+                this.addRenderableWidget(this.tradeSummaryOverlayButton);
+
+                this.itemInspectorButton = Button.builder(getItemInspectorText(), button -> {
+                    config.itemInspectorEnabled = !config.itemInspectorEnabled;
+                    button.setMessage(getItemInspectorText());
+                }).bounds(leftColX, shieldY + gap, colWidth, buttonHeight).build();
+                this.addRenderableWidget(this.itemInspectorButton);
+
+                this.blacklistTradeWarningButton = Button.builder(getBlacklistTradeWarningText(), button -> {
+                    config.blacklistTradeWarningEnabled = !config.blacklistTradeWarningEnabled;
+                    button.setMessage(getBlacklistTradeWarningText());
+                }).bounds(rightColX, shieldY + gap, colWidth, buttonHeight).build();
+                this.addRenderableWidget(this.blacklistTradeWarningButton);
+
+                this.islandScamGuardButton = Button.builder(getIslandScamGuardText(), button -> {
+                    config.islandScamGuardEnabled = !config.islandScamGuardEnabled;
+                    button.setMessage(getIslandScamGuardText());
+                }).bounds(leftColX, shieldY + gap * 2, colWidth, buttonHeight).build();
+                this.addRenderableWidget(this.islandScamGuardButton);
+
+                this.maxSpendGuardButton = Button.builder(getMaxSpendGuardText(), button -> {
+                    config.maxSpendGuardEnabled = !config.maxSpendGuardEnabled;
+                    button.setMessage(getMaxSpendGuardText());
+                }).bounds(rightColX, shieldY + gap * 2, colWidth, buttonHeight).build();
+                this.addRenderableWidget(this.maxSpendGuardButton);
+
+                this.maxSpendPercentButton = Button.builder(getMaxSpendPercentText(), button -> {
+                    config.maxSpendPercent = nextMaxSpendPreset(config.maxSpendPercent);
+                    button.setMessage(getMaxSpendPercentText());
+                }).bounds(centerX - buttonWidth / 2, shieldY + gap * 3, buttonWidth, buttonHeight).build();
+                this.addRenderableWidget(this.maxSpendPercentButton);
+            }
             case UPDATES -> {
                 this.updateCheckerButton = Button.builder(getUpdateCheckerText(), button -> {
                     cancelPendingKeyBinding();
@@ -214,6 +278,15 @@ public class LazyBallerConfigScreen extends Screen {
             }
         }
         return COOLDOWN_PRESETS[0];
+    }
+
+    private static int nextMaxSpendPreset(int current) {
+        for (int preset : MAX_SPEND_PRESETS) {
+            if (preset > current) {
+                return preset;
+            }
+        }
+        return MAX_SPEND_PRESETS[0];
     }
 
     private void selectTab(ConfigTab tab) {
@@ -352,6 +425,41 @@ public class LazyBallerConfigScreen extends Screen {
     private Component getAdCooldownText() {
         return Component.literal("Ad Cooldown: ")
                 .append(Component.literal(config.adCooldownSeconds + "s").withStyle(ChatFormatting.YELLOW));
+    }
+
+    private Component getTradeSwapShieldText() {
+        return toggleText("Swap Shield: ", config.tradeSwapShieldEnabled);
+    }
+
+    private Component getTradeSummaryOverlayText() {
+        return toggleText("Trade Summary: ", config.tradeSummaryOverlayEnabled);
+    }
+
+    private Component getItemInspectorText() {
+        return toggleText("Item Inspector: ", config.itemInspectorEnabled);
+    }
+
+    private Component getBlacklistTradeWarningText() {
+        return toggleText("Blacklist Alert: ", config.blacklistTradeWarningEnabled);
+    }
+
+    private Component getIslandScamGuardText() {
+        return toggleText("Island Guard: ", config.islandScamGuardEnabled);
+    }
+
+    private Component getMaxSpendGuardText() {
+        return toggleText("Budget Guard: ", config.maxSpendGuardEnabled);
+    }
+
+    private Component getMaxSpendPercentText() {
+        return Component.literal("Max Spend Limit: ")
+                .append(Component.literal(config.maxSpendPercent + "%").withStyle(ChatFormatting.YELLOW));
+    }
+
+    private static Component toggleText(String label, boolean enabled) {
+        return Component.literal(label)
+                .append(Component.literal(enabled ? "ON" : "OFF")
+                        .withStyle(enabled ? ChatFormatting.GREEN : ChatFormatting.RED));
     }
 
     private Component getUpdateCheckerText() {

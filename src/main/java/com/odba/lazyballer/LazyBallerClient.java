@@ -29,6 +29,14 @@ import com.odba.lazyballer.core.ad.AdTemplateEngine;
 import com.odba.lazyballer.core.chat.FocusModeFilter;
 import com.odba.lazyballer.core.chat.QuickReplyRegistry;
 import com.odba.lazyballer.core.guard.IslandScamDetector;
+import com.odba.lazyballer.core.market.CounterOfferParser;
+import com.odba.lazyballer.core.market.MarketDataService;
+import com.odba.lazyballer.core.market.MarketSnapshot;
+import com.odba.lazyballer.core.market.ProfitLedger;
+import com.odba.lazyballer.core.market.TradeCompletionParser;
+import com.odba.lazyballer.core.trade.CoinFormat;
+import com.odba.lazyballer.core.trade.SkyBlockItemData;
+import com.odba.lazyballer.core.trade.TradeItemSnapshot;
 import com.odba.lazyballer.core.update.ModrinthUpdateClient;
 import com.odba.lazyballer.core.update.UpdateInfo;
 import com.odba.lazyballer.core.update.UpdateSessionTracker;
@@ -61,8 +69,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.net.URI;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -80,6 +90,7 @@ public class LazyBallerClient implements ClientModInitializer {
     private static final VisitorPromptTracker PROMPT_TRACKER = new VisitorPromptTracker();
     private static final AdTemplateEngine AD_ENGINE = new AdTemplateEngine();
     private static final MissedVisitorLog MISSED_VISITOR_LOG = new MissedVisitorLog();
+    private static final ProfitLedger PROFIT_LEDGER = new ProfitLedger();
     private static final ModrinthUpdateClient UPDATE_CLIENT = new ModrinthUpdateClient();
     private static final UpdateSessionTracker UPDATE_TRACKER = new UpdateSessionTracker();
     private static final ExecutorService UPDATE_EXECUTOR = Executors.newSingleThreadExecutor(runnable -> {
@@ -87,7 +98,14 @@ public class LazyBallerClient implements ClientModInitializer {
         t.setDaemon(true);
         return t;
     });
+    private static final ExecutorService MARKET_EXECUTOR = Executors.newSingleThreadExecutor(runnable -> {
+        Thread t = new Thread(runnable, "lazyballer-market-data");
+        t.setDaemon(true);
+        return t;
+    });
 
+    private static MarketDataService marketDataService;
+    private static long lastLoggedTradeSnapshotMs = -1L;
     private static boolean shouldOpenConfig = false;
     private static String pendingChatPrefill = null;
 
@@ -99,10 +117,35 @@ public class LazyBallerClient implements ClientModInitializer {
         return declineKey;
     }
 
+    public static MarketDataService getMarketDataService() {
+        return marketDataService;
+    }
+
+    public static void refreshMarketDataIfStale() {
+        LazyBallerConfig config = LazyBallerConfig.getInstance();
+        if (marketDataService == null || !config.enabled || !config.marketPricesEnabled) {
+            return;
+        }
+        long ttlMillis = Math.max(1L, config.marketCacheTtlMinutes) * 60_000L;
+        marketDataService.refreshIfStaleAsync(ttlMillis, MARKET_EXECUTOR)
+                .whenComplete((snapshot, throwable) -> {
+                    if (throwable != null) {
+                        LOGGER.warn("Background market data refresh failed", throwable);
+                    }
+                });
+    }
+
     @Override
     public void onInitializeClient() {
         // Make sure config is loaded early
         LazyBallerConfig.load();
+
+        Path marketCachePath = FabricLoader.getInstance().getConfigDir().resolve("lazyballer-market-cache.json");
+        marketDataService = new MarketDataService(marketCachePath);
+        marketDataService.loadCacheOnStartup();
+        if (LazyBallerConfig.getInstance().enabled && LazyBallerConfig.getInstance().marketPricesEnabled) {
+            refreshMarketDataIfStale();
+        }
 
         acceptKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.lazyballer.accept",
@@ -193,6 +236,44 @@ public class LazyBallerClient implements ClientModInitializer {
                                     .executes(context -> {
                                         listBlacklist();
                                         return Command.SINGLE_SUCCESS;
+                                    })))
+                    .then(ClientCommands.literal("ledger")
+                            .executes(context -> {
+                                showProfitLedger();
+                                return Command.SINGLE_SUCCESS;
+                            })
+                            .then(ClientCommands.literal("clear")
+                                    .executes(context -> {
+                                        clearProfitLedger();
+                                        return Command.SINGLE_SUCCESS;
+                                    }))
+                            .then(ClientCommands.literal("buy")
+                                    .then(ClientCommands.argument("price", StringArgumentType.word())
+                                            .then(ClientCommands.argument("item", StringArgumentType.greedyString())
+                                                    .executes(context -> {
+                                                        recordManualDeal(
+                                                                ProfitLedger.DealType.BUY,
+                                                                StringArgumentType.getString(context, "price"),
+                                                                StringArgumentType.getString(context, "item")
+                                                        );
+                                                        return Command.SINGLE_SUCCESS;
+                                                    }))))
+                            .then(ClientCommands.literal("sell")
+                                    .then(ClientCommands.argument("price", StringArgumentType.word())
+                                            .then(ClientCommands.argument("item", StringArgumentType.greedyString())
+                                                    .executes(context -> {
+                                                        recordManualDeal(
+                                                                ProfitLedger.DealType.SELL,
+                                                                StringArgumentType.getString(context, "price"),
+                                                                StringArgumentType.getString(context, "item")
+                                                        );
+                                                        return Command.SINGLE_SUCCESS;
+                                                    })))))
+                    .then(ClientCommands.literal("market")
+                            .then(ClientCommands.literal("refresh")
+                                    .executes(context -> {
+                                        triggerManualMarketRefresh();
+                                        return Command.SINGLE_SUCCESS;
                                     }))));
         });
 
@@ -219,8 +300,10 @@ public class LazyBallerClient implements ClientModInitializer {
                 return;
             }
 
+            String rawMessage = message.getString();
+
             if (config.islandScamGuardEnabled) {
-                Optional<IslandScamDetector.ScamAlert> scamAlert = IslandScamDetector.detect(message.getString());
+                Optional<IslandScamDetector.ScamAlert> scamAlert = IslandScamDetector.detect(rawMessage);
                 if (scamAlert.isPresent()) {
                     IslandScamDetector.ScamAlert alert = scamAlert.get();
                     Minecraft client = Minecraft.getInstance();
@@ -250,7 +333,66 @@ public class LazyBallerClient implements ClientModInitializer {
                 }
             }
 
-            Optional<String> parsedVisitor = VisitorMessageParser.parseVisitor(message.getString());
+            if (config.profitLedgerEnabled) {
+                Optional<String> completedPlayer = TradeCompletionParser.parseCompletedTradePlayer(rawMessage);
+                if (completedPlayer.isPresent()) {
+                    String playerName = completedPlayer.get();
+                    long now = System.currentTimeMillis();
+                    TradeScreenController.getRecentTradeSnapshot(now, 15_000L)
+                            .filter(snapshot -> snapshot.counterpartyName().equalsIgnoreCase(playerName))
+                            .filter(snapshot -> snapshot.timestampMillis() != lastLoggedTradeSnapshotMs)
+                            .ifPresent(snapshot -> {
+                                long selfCoins = snapshot.selfSide().coins();
+                                long otherCoins = snapshot.otherSide().coins();
+                                List<TradeItemSnapshot> otherItems = snapshot.otherSide().items();
+                                List<TradeItemSnapshot> selfItems = snapshot.selfSide().items();
+                                ProfitLedger.DealRecord logged = null;
+                                if (selfCoins > 0L && !otherItems.isEmpty()) {
+                                    logged = PROFIT_LEDGER.recordBuy(
+                                            summarizeTradeItems(otherItems), selfCoins, playerName, now);
+                                } else if (otherCoins > 0L && !selfItems.isEmpty()) {
+                                    logged = PROFIT_LEDGER.recordSell(
+                                            summarizeTradeItems(selfItems), otherCoins, playerName, now);
+                                }
+                                if (logged != null) {
+                                    lastLoggedTradeSnapshotMs = snapshot.timestampMillis();
+                                    Minecraft client = Minecraft.getInstance();
+                                    if (client != null && client.player != null) {
+                                        String verb = logged.type() == ProfitLedger.DealType.BUY ? "BUY" : "SELL";
+                                        client.player.sendSystemMessage(prefix()
+                                                .append(Component.literal("Logged " + verb + ": "
+                                                                + logged.itemName() + " for "
+                                                                + CoinFormat.formatCoins(logged.priceCoins())
+                                                                + " with " + playerName)
+                                                        .withStyle(ChatFormatting.GREEN)));
+                                    }
+                                }
+                            });
+                }
+            }
+
+            if (config.counterOfferCalcEnabled) {
+                OptionalLong askedCoins = CounterOfferParser.extractPriceFromChat(rawMessage);
+                if (askedCoins.isPresent()) {
+                    long now = System.currentTimeMillis();
+                    TradeScreenController.getRecentTradeValuation(now, 120_000L)
+                            .filter(valuation -> valuation.totalItemValue() > 0L)
+                            .flatMap(valuation -> CounterOfferParser.evaluate(
+                                    askedCoins.getAsLong(), valuation.totalItemValue()))
+                            .ifPresent(result -> {
+                                Minecraft client = Minecraft.getInstance();
+                                if (client != null && client.player != null) {
+                                    client.player.sendSystemMessage(prefix()
+                                            .append(Component.literal(result.summary())
+                                                    .withStyle(result.profitable()
+                                                            ? ChatFormatting.GREEN
+                                                            : ChatFormatting.RED)));
+                                }
+                            });
+                }
+            }
+
+            Optional<String> parsedVisitor = VisitorMessageParser.parseVisitor(rawMessage);
             if (parsedVisitor.isPresent()) {
                 String visitorName = parsedVisitor.get();
 
@@ -700,6 +842,171 @@ public class LazyBallerClient implements ClientModInitializer {
                 .append(Component.literal("Blacklisted players (" + players.size() + "): ")
                         .withStyle(ChatFormatting.RED))
                 .append(Component.literal(String.join(", ", players)).withStyle(ChatFormatting.YELLOW)));
+    }
+
+    private static void showProfitLedger() {
+        Minecraft client = Minecraft.getInstance();
+        if (client == null || client.player == null) {
+            return;
+        }
+
+        long now = System.currentTimeMillis();
+        ProfitLedger.LedgerSummary summary = PROFIT_LEDGER.summarize(now);
+        ChatFormatting netColor = summary.netProfit() >= 0L ? ChatFormatting.GREEN : ChatFormatting.RED;
+        ChatFormatting rateColor = summary.coinsPerHour() >= 0L ? ChatFormatting.GREEN : ChatFormatting.RED;
+
+        client.player.sendSystemMessage(prefix()
+                .append(Component.literal("Deals: " + summary.dealCount()).withStyle(ChatFormatting.WHITE))
+                .append(Component.literal(" | Spent: ").withStyle(ChatFormatting.GRAY))
+                .append(Component.literal(CoinFormat.formatCoins(summary.totalSpent())).withStyle(ChatFormatting.YELLOW))
+                .append(Component.literal(" | Earned: ").withStyle(ChatFormatting.GRAY))
+                .append(Component.literal(CoinFormat.formatCoins(summary.totalEarned())).withStyle(ChatFormatting.AQUA))
+                .append(Component.literal(" | Net: ").withStyle(ChatFormatting.GRAY))
+                .append(Component.literal(formatSignedCoins(summary.netProfit())).withStyle(netColor))
+                .append(Component.literal(" | Rate: ").withStyle(ChatFormatting.GRAY))
+                .append(Component.literal(formatSignedCoins(summary.coinsPerHour()) + "/hr").withStyle(rateColor)));
+
+        List<ProfitLedger.DealRecord> entries = PROFIT_LEDGER.entriesNewestFirst();
+        if (entries.isEmpty()) {
+            client.player.sendSystemMessage(prefix()
+                    .append(Component.literal("No deals recorded this session.").withStyle(ChatFormatting.GRAY)));
+            return;
+        }
+
+        int limit = Math.min(10, entries.size());
+        for (int i = 0; i < limit; i++) {
+            ProfitLedger.DealRecord deal = entries.get(i);
+            boolean isBuy = deal.type() == ProfitLedger.DealType.BUY;
+            String itemName = deal.itemName().isBlank() ? "Item" : deal.itemName();
+            MutableComponent line = prefix()
+                    .append(Component.literal(isBuy ? "[BUY] " : "[SELL] ")
+                            .withStyle(isBuy ? ChatFormatting.RED : ChatFormatting.GREEN, ChatFormatting.BOLD))
+                    .append(Component.literal(itemName).withStyle(ChatFormatting.WHITE))
+                    .append(Component.literal(" for " + CoinFormat.formatCoins(deal.priceCoins()))
+                            .withStyle(ChatFormatting.YELLOW));
+            if (!deal.counterparty().isBlank()) {
+                line.append(Component.literal(" (" + deal.counterparty() + ")").withStyle(ChatFormatting.AQUA));
+            }
+            line.append(Component.literal(" - " + formatRelativeAge(deal.timestampMillis(), now))
+                    .withStyle(ChatFormatting.GRAY));
+            client.player.sendSystemMessage(line);
+        }
+    }
+
+    private static void clearProfitLedger() {
+        PROFIT_LEDGER.clear();
+        Minecraft client = Minecraft.getInstance();
+        if (client != null && client.player != null) {
+            client.player.sendSystemMessage(prefix()
+                    .append(Component.literal("Cleared session profit ledger.").withStyle(ChatFormatting.GREEN)));
+        }
+    }
+
+    private static void recordManualDeal(ProfitLedger.DealType type, String rawPrice, String rawItem) {
+        Minecraft client = Minecraft.getInstance();
+        if (client == null || client.player == null) {
+            return;
+        }
+
+        OptionalLong parsedPrice = CoinFormat.parseCoins(rawPrice);
+        if (parsedPrice.isEmpty() || parsedPrice.getAsLong() <= 0L) {
+            client.player.sendSystemMessage(prefix()
+                    .append(Component.literal("Invalid price: " + rawPrice + " (e.g. 50m, 1.5b, 500k)")
+                            .withStyle(ChatFormatting.RED)));
+            return;
+        }
+
+        String itemName = rawItem != null ? rawItem.trim() : "";
+        if (itemName.isEmpty()) {
+            client.player.sendSystemMessage(prefix()
+                    .append(Component.literal("Item name cannot be empty.").withStyle(ChatFormatting.RED)));
+            return;
+        }
+
+        long now = System.currentTimeMillis();
+        long price = parsedPrice.getAsLong();
+        if (type == ProfitLedger.DealType.BUY) {
+            PROFIT_LEDGER.recordBuy(itemName, price, "", now);
+        } else {
+            PROFIT_LEDGER.recordSell(itemName, price, "", now);
+        }
+
+        String verb = type == ProfitLedger.DealType.BUY ? "BUY" : "SELL";
+        client.player.sendSystemMessage(prefix()
+                .append(Component.literal("Logged " + verb + ": " + itemName + " for " + CoinFormat.formatCoins(price))
+                        .withStyle(ChatFormatting.GREEN)));
+    }
+
+    private static void triggerManualMarketRefresh() {
+        Minecraft client = Minecraft.getInstance();
+        if (client == null || client.player == null) {
+            return;
+        }
+        if (marketDataService == null) {
+            client.player.sendSystemMessage(prefix()
+                    .append(Component.literal("Market data service is not initialized.")
+                            .withStyle(ChatFormatting.RED)));
+            return;
+        }
+
+        client.player.sendSystemMessage(prefix()
+                .append(Component.literal("Refreshing market data...").withStyle(ChatFormatting.GRAY)));
+
+        marketDataService.forceRefreshAsync(MARKET_EXECUTOR)
+                .whenComplete((optSnapshot, throwable) -> {
+                    try {
+                        client.execute(() -> {
+                            if (client.player == null) {
+                                return;
+                            }
+                            if (throwable == null
+                                    && optSnapshot != null
+                                    && optSnapshot.isPresent()
+                                    && !optSnapshot.get().stale()) {
+                                MarketSnapshot snap = optSnapshot.get();
+                                client.player.sendSystemMessage(prefix()
+                                        .append(Component.literal("Market data refreshed ("
+                                                        + snap.lowestBins().size() + " BINs, "
+                                                        + snap.bazaarPrices().size() + " Bazaar)")
+                                                .withStyle(ChatFormatting.GREEN)));
+                            } else {
+                                if (throwable != null) {
+                                    LOGGER.warn("Manual market data refresh failed", throwable);
+                                }
+                                client.player.sendSystemMessage(prefix()
+                                        .append(Component.literal("Market refresh failed - using cached/offline data")
+                                                .withStyle(ChatFormatting.YELLOW)));
+                            }
+                        });
+                    } catch (RuntimeException e) {
+                        LOGGER.warn("Failed to deliver manual market refresh result", e);
+                    }
+                });
+    }
+
+    private static String summarizeTradeItems(List<TradeItemSnapshot> items) {
+        if (items == null || items.isEmpty()) {
+            return "Item";
+        }
+        if (items.size() == 1) {
+            SkyBlockItemData first = items.get(0).item();
+            String name = VisitorMessageParser.stripFormatting(first.displayName()).trim();
+            if (name.isEmpty()) {
+                name = first.skyblockId().trim();
+            }
+            if (name.isEmpty()) {
+                name = "Item";
+            }
+            return first.count() > 1 ? first.count() + "x " + name : name;
+        }
+        return items.size() + " items";
+    }
+
+    private static String formatSignedCoins(long amount) {
+        if (amount > 0L) {
+            return "+" + CoinFormat.formatCoins(amount);
+        }
+        return CoinFormat.formatCoins(amount);
     }
 
     private static void startStartupUpdateCheck() {

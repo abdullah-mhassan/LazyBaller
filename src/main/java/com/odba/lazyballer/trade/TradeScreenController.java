@@ -17,7 +17,11 @@
 
 package com.odba.lazyballer.trade;
 
+import com.odba.lazyballer.LazyBallerClient;
 import com.odba.lazyballer.config.LazyBallerConfig;
+import com.odba.lazyballer.core.market.LowballCalculator;
+import com.odba.lazyballer.core.market.MarketDataService;
+import com.odba.lazyballer.core.market.MarketSnapshot;
 import com.odba.lazyballer.core.trade.BudgetGuard;
 import com.odba.lazyballer.core.trade.SkyBlockItemData;
 import com.odba.lazyballer.core.trade.TradeMenuParser;
@@ -31,8 +35,11 @@ import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.ContainerScreen;
+import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.Style;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.inventory.Slot;
 
@@ -51,6 +58,11 @@ public final class TradeScreenController {
     private static boolean registered = false;
     private static volatile TradeMenuSnapshot latestSnapshot = null;
     private static volatile TradeSummaryFormatter.TradeOverlayModel latestOverlayModel = null;
+    private static volatile LowballCalculator.TradeValuation latestValuation = null;
+    private static volatile long latestValuationTimestampMs = 0L;
+    private static volatile TradeMenuSnapshot lastCompletedCandidateSnapshot = null;
+    private static volatile long lastSnapshotTimestampMs = 0L;
+    private static volatile List<TradeOverlayRenderer.OfferChipBounds> activeOfferChips = List.of();
     private static volatile String activeCounterparty = null;
     private static volatile String warnedBlacklistCounterparty = null;
 
@@ -59,6 +71,30 @@ public final class TradeScreenController {
 
     public static Optional<TradeMenuSnapshot> getLatestSnapshot() {
         return Optional.ofNullable(latestSnapshot);
+    }
+
+    public static Optional<LowballCalculator.TradeValuation> getRecentTradeValuation(long nowMillis, long maxAgeMillis) {
+        LowballCalculator.TradeValuation valuation = latestValuation;
+        if (valuation == null || maxAgeMillis < 0L) {
+            return Optional.empty();
+        }
+        long age = nowMillis - latestValuationTimestampMs;
+        if (age < 0L || age > maxAgeMillis) {
+            return Optional.empty();
+        }
+        return Optional.of(valuation);
+    }
+
+    public static Optional<TradeMenuSnapshot> getRecentTradeSnapshot(long nowMillis, long maxAgeMillis) {
+        TradeMenuSnapshot snapshot = lastCompletedCandidateSnapshot;
+        if (snapshot == null || maxAgeMillis < 0L) {
+            return Optional.empty();
+        }
+        long age = nowMillis - lastSnapshotTimestampMs;
+        if (age < 0L || age > maxAgeMillis) {
+            return Optional.empty();
+        }
+        return Optional.of(snapshot);
     }
 
     public static void register() {
@@ -86,9 +122,16 @@ public final class TradeScreenController {
             if (counterpartyChanged) {
                 SWAP_MONITOR.reset();
                 latestSnapshot = null;
+                latestValuation = null;
+                latestValuationTimestampMs = 0L;
             }
             latestOverlayModel = null;
+            activeOfferChips = List.of();
             activeCounterparty = counterparty;
+
+            if (config.marketPricesEnabled) {
+                LazyBallerClient.refreshMarketDataIfStale();
+            }
 
             if (!counterparty.equalsIgnoreCase(warnedBlacklistCounterparty)) {
                 warnedBlacklistCounterparty = counterparty;
@@ -107,46 +150,78 @@ public final class TradeScreenController {
             ScreenMouseEvents.allowMouseClick(screen).register((s, event) -> {
                 syncTradeState(client, containerScreen, counterparty);
                 LazyBallerConfig clickConfig = LazyBallerConfig.getInstance();
-                if (!clickConfig.enabled || !clickConfig.tradeSwapShieldEnabled) {
+                if (!clickConfig.enabled) {
                     return true;
                 }
 
                 long now = System.currentTimeMillis();
-                if (!SWAP_MONITOR.isAcceptGuarded(now)) {
-                    return true;
+                if (clickConfig.tradeSwapShieldEnabled && SWAP_MONITOR.isAcceptGuarded(now)) {
+                    int rows = containerScreen.getMenu().getRowCount();
+                    int imageHeight = 114 + rows * 18;
+                    int leftPos = (containerScreen.width - CONTAINER_WIDTH) / 2;
+                    int topPos = (containerScreen.height - imageHeight) / 2;
+
+                    for (Slot slot : containerScreen.getMenu().slots) {
+                        if (slot.index == TradeMenuParser.ACCEPT_SLOT) {
+                            int slotLeft = leftPos + slot.x;
+                            int slotTop = topPos + slot.y;
+                            if (event.x() >= slotLeft - 1
+                                    && event.x() < slotLeft + 17
+                                    && event.y() >= slotTop - 1
+                                    && event.y() < slotTop + 17
+                                    && TradeMenuParser.isAcceptSlot(
+                                            slot.index,
+                                            slot.getItem().getHoverName().getString()
+                                    )) {
+                                if (client.player != null) {
+                                    client.player.playSound(SoundEvents.VILLAGER_NO, 0.8F, 1.2F);
+                                }
+                                return false;
+                            }
+                            break;
+                        }
+                    }
                 }
 
-                int rows = containerScreen.getMenu().getRowCount();
-                int imageHeight = 114 + rows * 18;
-                int leftPos = (containerScreen.width - CONTAINER_WIDTH) / 2;
-                int topPos = (containerScreen.height - imageHeight) / 2;
-
-                for (Slot slot : containerScreen.getMenu().slots) {
-                    if (slot.index == TradeMenuParser.ACCEPT_SLOT) {
-                        int slotLeft = leftPos + slot.x;
-                        int slotTop = topPos + slot.y;
-                        if (event.x() >= slotLeft - 1
-                                && event.x() < slotLeft + 17
-                                && event.y() >= slotTop - 1
-                                && event.y() < slotTop + 17
-                                && TradeMenuParser.isAcceptSlot(
-                                        slot.index,
-                                        slot.getItem().getHoverName().getString()
-                                )) {
+                if (clickConfig.marketPricesEnabled && clickConfig.offerCalculatorEnabled) {
+                    for (TradeOverlayRenderer.OfferChipBounds chip : activeOfferChips) {
+                        if (event.x() >= chip.x()
+                                && event.x() < chip.x() + chip.width()
+                                && event.y() >= chip.y()
+                                && event.y() < chip.y() + chip.height()) {
+                            String draft = chip.tier().chatDraft();
+                            if (client.keyboardHandler != null) {
+                                client.keyboardHandler.setClipboard(draft);
+                            }
                             if (client.player != null) {
-                                client.player.playSound(SoundEvents.VILLAGER_NO, 0.8F, 1.2F);
+                                client.player.playSound(SoundEvents.UI_BUTTON_CLICK.value(), 0.6F, 1.2F);
+                                MutableComponent prefillButton = Component.literal("[Pre-fill in Chat]")
+                                        .withStyle(Style.EMPTY
+                                                .withColor(ChatFormatting.AQUA)
+                                                .withBold(true)
+                                                .withUnderlined(true)
+                                                .withClickEvent(new ClickEvent.SuggestCommand(draft))
+                                                .withHoverEvent(new HoverEvent.ShowText(
+                                                        Component.literal("Click to pre-fill: " + draft))));
+                                client.player.sendSystemMessage(Component.literal("[LazyBaller] ")
+                                        .withStyle(ChatFormatting.GOLD)
+                                        .append(Component.literal("Copied offer ("
+                                                        + chip.tier().formattedOffer() + "): ")
+                                                .withStyle(ChatFormatting.GREEN))
+                                        .append(prefillButton));
                             }
                             return false;
                         }
-                        break;
                     }
                 }
+
                 return true;
             });
 
             ScreenEvents.afterExtract(screen).register((s, graphics, mouseX, mouseY, partialTick) -> {
                 LazyBallerConfig renderConfig = LazyBallerConfig.getInstance();
                 if (!renderConfig.enabled) {
+                    activeOfferChips = List.of();
                     return;
                 }
 
@@ -161,11 +236,25 @@ public final class TradeScreenController {
                 }
 
                 if (model != null && (renderConfig.tradeSummaryOverlayEnabled || model.hasUrgentWarning())) {
-                    TradeOverlayRenderer.render(graphics, client.font, containerScreen, model);
+                    LowballCalculator.TradeValuation valuation = renderConfig.marketPricesEnabled
+                            ? latestValuation
+                            : null;
+                    activeOfferChips = TradeOverlayRenderer.render(
+                            graphics,
+                            client.font,
+                            containerScreen,
+                            model,
+                            valuation,
+                            renderConfig.manipulationDetectorEnabled,
+                            renderConfig.offerCalculatorEnabled
+                    );
+                } else {
+                    activeOfferChips = List.of();
                 }
             });
 
             ScreenEvents.remove(screen).register(s -> {
+                activeOfferChips = List.of();
                 SWAP_MONITOR.reset();
                 latestSnapshot = null;
                 latestOverlayModel = null;
@@ -184,6 +273,9 @@ public final class TradeScreenController {
         if (!config.enabled) {
             latestSnapshot = null;
             latestOverlayModel = null;
+            latestValuation = null;
+            latestValuationTimestampMs = 0L;
+            activeOfferChips = List.of();
             return;
         }
 
@@ -200,6 +292,24 @@ public final class TradeScreenController {
 
         TradeMenuSnapshot snapshot = TradeMenuParser.parse(counterparty, slotMap, now);
         latestSnapshot = snapshot;
+        lastCompletedCandidateSnapshot = snapshot;
+        lastSnapshotTimestampMs = now;
+
+        if (config.marketPricesEnabled) {
+            MarketDataService marketService = LazyBallerClient.getMarketDataService();
+            MarketSnapshot market = marketService != null
+                    ? marketService.currentSnapshot().orElse(null)
+                    : null;
+            latestValuation = LowballCalculator.calculateTradeOffer(
+                    snapshot,
+                    market,
+                    List.of(config.offerMarginLow, config.offerMarginMid, config.offerMarginHigh)
+            );
+            latestValuationTimestampMs = now;
+        } else {
+            latestValuation = null;
+            latestValuationTimestampMs = 0L;
+        }
 
         TradeSwapMonitor.TradeUpdateResult update = SWAP_MONITOR.update(snapshot);
         if (config.tradeSwapShieldEnabled && update.criticalAlert() && client.player != null) {

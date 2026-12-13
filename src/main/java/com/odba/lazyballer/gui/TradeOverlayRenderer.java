@@ -17,6 +17,8 @@
 
 package com.odba.lazyballer.gui;
 
+import com.odba.lazyballer.core.market.LowballCalculator;
+import com.odba.lazyballer.core.trade.CoinFormat;
 import com.odba.lazyballer.core.trade.ItemFlag;
 import com.odba.lazyballer.core.trade.TradeSummaryFormatter;
 import net.minecraft.ChatFormatting;
@@ -24,13 +26,19 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.inventory.ContainerScreen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.util.FormattedCharSequence;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 public final class TradeOverlayRenderer {
+
+    public record OfferChipBounds(int x, int y, int width, int height, LowballCalculator.OfferTier tier) {
+    }
 
     private static final int CONTAINER_WIDTH = 176;
     private static final int PADDING = 6;
@@ -38,6 +46,9 @@ public final class TradeOverlayRenderer {
     private static final int LINE_GAP = 2;
     private static final int MAX_SWAP_ALERTS = 3;
     private static final int MAX_ITEMS_SHOWN = 6;
+    private static final int MAX_OFFER_CHIPS = 3;
+    private static final int CHIP_HEIGHT = 14;
+    private static final int CHIP_GAP = 3;
 
     private static final int PANEL_BG_COLOR = 0xD811151E;
     private static final int BORDER_URGENT_COLOR = 0xFFCC2222;
@@ -47,12 +58,17 @@ public final class TradeOverlayRenderer {
     private static final int SWAP_BANNER_COLOR = 0xCC991111;
     private static final int BUDGET_BANNER_COLOR = 0xCC995500;
     private static final int COINS_BOX_COLOR = 0x881A2230;
+    private static final int RISK_PILL_DANGER_COLOR = 0xCC992211;
+    private static final int RISK_PILL_WARN_COLOR = 0xCC995500;
+    private static final int CHIP_BG_COLOR = 0xCC1E3A5F;
+    private static final int CHIP_BORDER_COLOR = 0xFF55AAFF;
 
     private static final int COLOR_WHITE = 0xFFFFFFFF;
     private static final int COLOR_COUNTERPARTY = 0xFFD8DEE9;
     private static final int COLOR_YELLOW = 0xFFFFFF55;
     private static final int COLOR_YOU_PAY = 0xFFFF9944;
     private static final int COLOR_YOU_RECEIVE = 0xFF55FF55;
+    private static final int COLOR_EST_VALUE = 0xFF55FFFF;
     private static final int COLOR_ITEM_NAME = 0xFFF0F4F8;
     private static final int COLOR_UPGRADE_TAG = 0xFF55FFFF;
     private static final int COLOR_FLAG_DANGER = 0xFFFF5555;
@@ -67,6 +83,18 @@ public final class TradeOverlayRenderer {
     private record BannerBox(int relX, int relY, int width, int height, int color) {
     }
 
+    private record ChipBox(
+            int relX,
+            int relY,
+            int width,
+            int height,
+            String label,
+            int textRelX,
+            int textRelY,
+            LowballCalculator.OfferTier tier
+    ) {
+    }
+
     private TradeOverlayRenderer() {
     }
 
@@ -76,8 +104,20 @@ public final class TradeOverlayRenderer {
             ContainerScreen screen,
             TradeSummaryFormatter.TradeOverlayModel model
     ) {
+        render(graphics, font, screen, model, null, false, false);
+    }
+
+    public static List<OfferChipBounds> render(
+            GuiGraphicsExtractor graphics,
+            Font font,
+            ContainerScreen screen,
+            TradeSummaryFormatter.TradeOverlayModel model,
+            LowballCalculator.TradeValuation valuation,
+            boolean showManipulationWarnings,
+            boolean showOfferCalculator
+    ) {
         if (graphics == null || font == null || screen == null || model == null) {
-            return;
+            return List.of();
         }
 
         int rows = screen.getMenu().getRowCount();
@@ -253,16 +293,147 @@ public final class TradeOverlayRenderer {
         int maxPanelHeight = Math.max(80, screen.height - 12);
         int maxContentBottomY = maxPanelHeight - PADDING;
 
+        // 5b. Market Intelligence section (valuation, manipulation flags, clickable offer chips)
+        List<ChipBox> chipBoxes = new ArrayList<>();
+        boolean renderedMarketSection = false;
+        if (valuation != null) {
+            if (valuation.totalValue() > 0L) {
+                if (cursorY + font.lineHeight <= maxContentBottomY) {
+                    String baseEst = "Est: " + CoinFormat.formatCoins(valuation.totalValue())
+                            + " (Tax " + CoinFormat.formatCoins(valuation.ahTax()) + ")";
+                    if (valuation.dataStale()) {
+                        String staleTag = " [Stale]";
+                        int staleWidth = font.width(staleTag);
+                        String fittedBase = innerWidth > staleWidth + 12
+                                ? truncateToWidth(font, baseEst, innerWidth - staleWidth)
+                                : truncateToWidth(font, baseEst, innerWidth);
+                        MutableComponent estLine = Component.literal(fittedBase).withStyle(ChatFormatting.AQUA);
+                        if (font.width(fittedBase) + staleWidth <= innerWidth) {
+                            estLine.append(Component.literal(staleTag).withStyle(ChatFormatting.YELLOW));
+                        }
+                        lines.add(new TextLine(estLine.getVisualOrderText(), PADDING, cursorY, COLOR_WHITE));
+                    } else {
+                        String fittedBase = truncateToWidth(font, baseEst, innerWidth);
+                        lines.add(new TextLine(
+                                Component.literal(fittedBase).getVisualOrderText(),
+                                PADDING,
+                                cursorY,
+                                COLOR_EST_VALUE
+                        ));
+                    }
+                    cursorY += font.lineHeight;
+                    renderedMarketSection = true;
+                }
+
+                if (showManipulationWarnings) {
+                    Set<String> riskFlags = new LinkedHashSet<>();
+                    for (LowballCalculator.ItemValuation itemVal : valuation.items()) {
+                        if (itemVal.risk() != null && !itemVal.risk().flags().isEmpty()) {
+                            riskFlags.addAll(itemVal.risk().flags());
+                        }
+                    }
+                    if (!riskFlags.isEmpty()) {
+                        int gapBeforePill = renderedMarketSection ? (LINE_GAP + 2) : 0;
+                        String pillText = "[!] " + String.join(" \u2022 ", riskFlags);
+                        List<FormattedCharSequence> wrapped = wrapText(
+                                font,
+                                Component.literal(pillText).withStyle(ChatFormatting.BOLD),
+                                innerWidth - 4,
+                                2
+                        );
+                        int contentHeight = wrapped.size() * lineStep - LINE_GAP;
+                        int pillStartY = cursorY + gapBeforePill;
+                        if (pillStartY + contentHeight + 2 <= maxContentBottomY) {
+                            for (int i = 0; i < wrapped.size(); i++) {
+                                lines.add(new TextLine(
+                                        wrapped.get(i),
+                                        PADDING + 2,
+                                        pillStartY + i * lineStep,
+                                        COLOR_WHITE
+                                ));
+                            }
+                            int pillColor = riskFlags.contains("LIKELY MANIPULATED")
+                                    ? RISK_PILL_DANGER_COLOR
+                                    : RISK_PILL_WARN_COLOR;
+                            boxes.add(new BannerBox(
+                                    PADDING - 2,
+                                    pillStartY - 2,
+                                    innerWidth + 4,
+                                    contentHeight + 4,
+                                    pillColor
+                            ));
+                            cursorY = pillStartY + contentHeight + 2;
+                            renderedMarketSection = true;
+                        }
+                    }
+                }
+
+                if (showOfferCalculator && !valuation.offers().isEmpty()) {
+                    int gapBeforeChips = renderedMarketSection ? (LINE_GAP + 2) : 0;
+                    int chipStartY = cursorY + gapBeforeChips;
+                    if (chipStartY + CHIP_HEIGHT <= maxContentBottomY) {
+                        int chipCount = Math.min(MAX_OFFER_CHIPS, valuation.offers().size());
+                        int totalGap = (chipCount - 1) * CHIP_GAP;
+                        int chipWidth = Math.max(24, (innerWidth - totalGap) / chipCount);
+                        int chipX = PADDING;
+                        for (int i = 0; i < chipCount; i++) {
+                            if (chipX + chipWidth > PADDING + innerWidth && i > 0) {
+                                break;
+                            }
+                            LowballCalculator.OfferTier tier = valuation.offers().get(i);
+                            String rawLabel = "-" + tier.marginPercent() + "% " + tier.formattedOffer();
+                            String fittedLabel = font.plainSubstrByWidth(rawLabel, Math.max(4, chipWidth - 4));
+                            int labelWidth = font.width(fittedLabel);
+                            int textRelX = chipX + Math.max(2, (chipWidth - labelWidth) / 2);
+                            int textRelY = chipStartY + Math.max(1, (CHIP_HEIGHT - font.lineHeight + 1) / 2);
+                            chipBoxes.add(new ChipBox(
+                                    chipX,
+                                    chipStartY,
+                                    chipWidth,
+                                    CHIP_HEIGHT,
+                                    fittedLabel,
+                                    textRelX,
+                                    textRelY,
+                                    tier
+                            ));
+                            chipX += chipWidth + CHIP_GAP;
+                        }
+                        if (!chipBoxes.isEmpty()) {
+                            cursorY = chipStartY + CHIP_HEIGHT;
+                            renderedMarketSection = true;
+                        }
+                    }
+                }
+            } else if (valuation.dataStale() && !model.otherItems().isEmpty()) {
+                if (cursorY + font.lineHeight <= maxContentBottomY) {
+                    String offlineText = truncateToWidth(font, "Market: Offline / Unpriced", innerWidth);
+                    lines.add(new TextLine(
+                            Component.literal(offlineText).getVisualOrderText(),
+                            PADDING,
+                            cursorY,
+                            COLOR_MUTED
+                    ));
+                    cursorY += font.lineHeight;
+                    renderedMarketSection = true;
+                }
+            }
+        }
+        if (renderedMarketSection) {
+            cursorY += SECTION_GAP;
+        }
+
         // 6. Inspected other items (up to 6, bounded by remaining viewport height)
         List<TradeSummaryFormatter.InspectedTradeItem> items = model.otherItems();
         if (items.isEmpty()) {
-            lines.add(new TextLine(
-                    Component.literal(truncateToWidth(font, "No items offered", innerWidth)).getVisualOrderText(),
-                    PADDING,
-                    cursorY,
-                    COLOR_MUTED
-            ));
-            cursorY += font.lineHeight;
+            if (cursorY + font.lineHeight <= maxContentBottomY) {
+                lines.add(new TextLine(
+                        Component.literal(truncateToWidth(font, "No items offered", innerWidth)).getVisualOrderText(),
+                        PADDING,
+                        cursorY,
+                        COLOR_MUTED
+                ));
+                cursorY += font.lineHeight;
+            }
         } else {
             int maxItemsToConsider = Math.min(MAX_ITEMS_SHOWN, items.size());
             int shownCount = 0;
@@ -374,6 +545,25 @@ public final class TradeOverlayRenderer {
                 graphics.text(font, line.sequence(), panelX + line.relX(), ly, line.color());
             }
         }
+
+        List<OfferChipBounds> renderedChips = new ArrayList<>(chipBoxes.size());
+        for (ChipBox chip : chipBoxes) {
+            int cx = panelX + chip.relX();
+            int cy = panelY + chip.relY();
+            if (cy + chip.height() <= panelY + panelHeight - 2) {
+                graphics.fill(cx, cy, cx + chip.width(), cy + chip.height(), CHIP_BG_COLOR);
+                graphics.outline(cx, cy, chip.width(), chip.height(), CHIP_BORDER_COLOR);
+                graphics.text(
+                        font,
+                        Component.literal(chip.label()).getVisualOrderText(),
+                        panelX + chip.textRelX(),
+                        panelY + chip.textRelY(),
+                        COLOR_WHITE
+                );
+                renderedChips.add(new OfferChipBounds(cx, cy, chip.width(), chip.height(), chip.tier()));
+            }
+        }
+        return List.copyOf(renderedChips);
     }
 
     private static List<FormattedCharSequence> wrapText(

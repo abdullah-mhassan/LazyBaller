@@ -32,6 +32,7 @@ class ConfigTabTest {
                         ConfigTab.VISITORS,
                         ConfigTab.ADS_AND_CHAT,
                         ConfigTab.TRADE_SHIELD,
+                        ConfigTab.MARKET,
                         ConfigTab.UPDATES
                 },
                 tabs
@@ -40,6 +41,7 @@ class ConfigTabTest {
         assertEquals("Visitors", ConfigTab.VISITORS.title());
         assertEquals("Ads & Chat", ConfigTab.ADS_AND_CHAT.title());
         assertEquals("Trade Shield", ConfigTab.TRADE_SHIELD.title());
+        assertEquals("Market", ConfigTab.MARKET.title());
         assertEquals("Updates", ConfigTab.UPDATES.title());
     }
 

@@ -67,6 +67,16 @@ public class LazyBallerConfig {
     public boolean maxSpendGuardEnabled = true;
     public int maxSpendPercent = 40;
 
+    public boolean marketPricesEnabled = true;
+    public boolean manipulationDetectorEnabled = true;
+    public boolean offerCalculatorEnabled = true;
+    public boolean counterOfferCalcEnabled = true;
+    public boolean profitLedgerEnabled = true;
+    public int offerMarginLow = 10;
+    public int offerMarginMid = 15;
+    public int offerMarginHigh = 20;
+    public int marketCacheTtlMinutes = 5;
+
     private static LazyBallerConfig instance;
 
     private static List<String> defaultAdTemplates() {
@@ -89,6 +99,10 @@ public class LazyBallerConfig {
     public void sanitize() {
         adCooldownSeconds = Math.clamp(adCooldownSeconds, 0, 300);
         maxSpendPercent = Math.clamp(maxSpendPercent, 5, 100);
+        offerMarginLow = Math.clamp(offerMarginLow, 1, 50);
+        offerMarginMid = Math.clamp(offerMarginMid, 1, 60);
+        offerMarginHigh = Math.clamp(offerMarginHigh, 1, 75);
+        marketCacheTtlMinutes = Math.clamp(marketCacheTtlMinutes, 1, 60);
 
         if (adDeliveryMode == null) {
             adDeliveryMode = AdDeliveryMode.CHAT_PREFILL;

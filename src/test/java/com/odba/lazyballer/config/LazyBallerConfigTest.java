@@ -550,4 +550,111 @@ class LazyBallerConfigTest {
         assertTrue(loaded.maxSpendGuardEnabled);
         assertEquals(40, loaded.maxSpendPercent);
     }
+
+    @Test
+    void newConfigInstancePopulatesMarketDefaults() {
+        LazyBallerConfig config = new LazyBallerConfig();
+
+        assertTrue(config.marketPricesEnabled);
+        assertTrue(config.manipulationDetectorEnabled);
+        assertTrue(config.offerCalculatorEnabled);
+        assertTrue(config.counterOfferCalcEnabled);
+        assertTrue(config.profitLedgerEnabled);
+        assertEquals(10, config.offerMarginLow);
+        assertEquals(15, config.offerMarginMid);
+        assertEquals(20, config.offerMarginHigh);
+        assertEquals(5, config.marketCacheTtlMinutes);
+        assertEquals(2, LazyBallerConfig.CURRENT_CONFIG_VERSION);
+    }
+
+    @Test
+    void sanitizeClampsMarketMarginsAndCacheTtl() {
+        LazyBallerConfig lowConfig = new LazyBallerConfig();
+        lowConfig.offerMarginLow = 0;
+        lowConfig.offerMarginMid = -5;
+        lowConfig.offerMarginHigh = 0;
+        lowConfig.marketCacheTtlMinutes = 0;
+        lowConfig.sanitize();
+        assertEquals(1, lowConfig.offerMarginLow);
+        assertEquals(1, lowConfig.offerMarginMid);
+        assertEquals(1, lowConfig.offerMarginHigh);
+        assertEquals(1, lowConfig.marketCacheTtlMinutes);
+
+        LazyBallerConfig highConfig = new LazyBallerConfig();
+        highConfig.offerMarginLow = 100;
+        highConfig.offerMarginMid = 100;
+        highConfig.offerMarginHigh = 100;
+        highConfig.marketCacheTtlMinutes = 120;
+        highConfig.sanitize();
+        assertEquals(50, highConfig.offerMarginLow);
+        assertEquals(60, highConfig.offerMarginMid);
+        assertEquals(75, highConfig.offerMarginHigh);
+        assertEquals(60, highConfig.marketCacheTtlMinutes);
+
+        LazyBallerConfig validConfig = new LazyBallerConfig();
+        validConfig.offerMarginLow = 12;
+        validConfig.offerMarginMid = 18;
+        validConfig.offerMarginHigh = 30;
+        validConfig.marketCacheTtlMinutes = 15;
+        validConfig.sanitize();
+        assertEquals(12, validConfig.offerMarginLow);
+        assertEquals(18, validConfig.offerMarginMid);
+        assertEquals(30, validConfig.offerMarginHigh);
+        assertEquals(15, validConfig.marketCacheTtlMinutes);
+    }
+
+    @Test
+    void savesAndReloadsMarketFieldsRoundTrip() {
+        Path configPath = tempDir.resolve("lazyballer.json");
+        LazyBallerConfig config = new LazyBallerConfig();
+        config.marketPricesEnabled = false;
+        config.manipulationDetectorEnabled = false;
+        config.offerCalculatorEnabled = false;
+        config.counterOfferCalcEnabled = false;
+        config.profitLedgerEnabled = false;
+        config.offerMarginLow = 8;
+        config.offerMarginMid = 20;
+        config.offerMarginHigh = 35;
+        config.marketCacheTtlMinutes = 10;
+
+        LazyBallerConfig.save(config, configPath);
+        LazyBallerConfig reloaded = LazyBallerConfig.load(configPath);
+
+        assertFalse(reloaded.marketPricesEnabled);
+        assertFalse(reloaded.manipulationDetectorEnabled);
+        assertFalse(reloaded.offerCalculatorEnabled);
+        assertFalse(reloaded.counterOfferCalcEnabled);
+        assertFalse(reloaded.profitLedgerEnabled);
+        assertEquals(8, reloaded.offerMarginLow);
+        assertEquals(20, reloaded.offerMarginMid);
+        assertEquals(35, reloaded.offerMarginHigh);
+        assertEquals(10, reloaded.marketCacheTtlMinutes);
+    }
+
+    @Test
+    void loadsLegacyJsonMissingMarketFieldsWithDefaults() throws Exception {
+        Path configPath = tempDir.resolve("lazyballer.json");
+        Files.writeString(configPath, """
+                {
+                  "configVersion": 2,
+                  "enabled": true,
+                  "checkForUpdates": true,
+                  "notifyBetaUpdates": false
+                }
+                """, StandardCharsets.UTF_8);
+
+        LazyBallerConfig loaded = LazyBallerConfig.load(configPath);
+
+        assertFalse(loaded.notifyBetaUpdates);
+        assertEquals(2, loaded.configVersion);
+        assertTrue(loaded.marketPricesEnabled);
+        assertTrue(loaded.manipulationDetectorEnabled);
+        assertTrue(loaded.offerCalculatorEnabled);
+        assertTrue(loaded.counterOfferCalcEnabled);
+        assertTrue(loaded.profitLedgerEnabled);
+        assertEquals(10, loaded.offerMarginLow);
+        assertEquals(15, loaded.offerMarginMid);
+        assertEquals(20, loaded.offerMarginHigh);
+        assertEquals(5, loaded.marketCacheTtlMinutes);
+    }
 }

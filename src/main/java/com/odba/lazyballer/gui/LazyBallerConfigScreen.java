@@ -17,6 +17,10 @@ public class LazyBallerConfigScreen extends Screen {
 
     private static final int[] COOLDOWN_PRESETS = {0, 10, 15, 20, 30, 45, 60};
     private static final int[] MAX_SPEND_PRESETS = {20, 30, 40, 50, 60, 75, 100};
+    private static final int[] MARGIN_PRESETS_LOW = {5, 8, 10, 12, 15};
+    private static final int[] MARGIN_PRESETS_MID = {10, 12, 15, 18, 20, 25};
+    private static final int[] MARGIN_PRESETS_HIGH = {15, 20, 25, 30, 35};
+    private static final int[] CACHE_TTL_PRESETS = {2, 5, 10, 15, 30};
 
     private final Screen parent;
     private final LazyBallerConfig config;
@@ -42,6 +46,15 @@ public class LazyBallerConfigScreen extends Screen {
     private Button islandScamGuardButton;
     private Button maxSpendGuardButton;
     private Button maxSpendPercentButton;
+    private Button marketPricesButton;
+    private Button manipulationDetectorButton;
+    private Button offerCalculatorButton;
+    private Button counterOfferCalcButton;
+    private Button profitLedgerButton;
+    private Button marketCacheTtlButton;
+    private Button offerMarginLowButton;
+    private Button offerMarginMidButton;
+    private Button offerMarginHighButton;
     private Button updateCheckerButton;
     private Button betaUpdatesButton;
 
@@ -72,6 +85,15 @@ public class LazyBallerConfigScreen extends Screen {
         this.islandScamGuardButton = null;
         this.maxSpendGuardButton = null;
         this.maxSpendPercentButton = null;
+        this.marketPricesButton = null;
+        this.manipulationDetectorButton = null;
+        this.offerCalculatorButton = null;
+        this.counterOfferCalcButton = null;
+        this.profitLedgerButton = null;
+        this.marketCacheTtlButton = null;
+        this.offerMarginLowButton = null;
+        this.offerMarginMidButton = null;
+        this.offerMarginHighButton = null;
         this.updateCheckerButton = null;
         this.betaUpdatesButton = null;
 
@@ -80,8 +102,8 @@ public class LazyBallerConfigScreen extends Screen {
         ConfigTab[] tabs = ConfigTab.values();
         int tabY = 36;
         int tabHeight = 20;
-        int tabGap = 6;
-        int tabWidth = Math.clamp((this.width - 40 - tabGap * (tabs.length - 1)) / tabs.length, 58, 92);
+        int tabGap = 4;
+        int tabWidth = Math.clamp((this.width - 32 - tabGap * (tabs.length - 1)) / tabs.length, 46, 82);
         int totalTabsWidth = tabs.length * tabWidth + tabGap * (tabs.length - 1);
         int tabStartX = centerX - totalTabsWidth / 2;
 
@@ -243,6 +265,71 @@ public class LazyBallerConfigScreen extends Screen {
                 }).bounds(centerX - buttonWidth / 2, shieldY + gap * 3, buttonWidth, buttonHeight).build();
                 this.addRenderableWidget(this.maxSpendPercentButton);
             }
+            case MARKET -> {
+                int colWidth = 155;
+                int colGap = 8;
+                int leftColX = centerX - (colWidth * 2 + colGap) / 2;
+                int rightColX = leftColX + colWidth + colGap;
+                int marketY = Math.max(70, Math.min(84, (this.height - 130) / 2));
+
+                this.marketPricesButton = Button.builder(getMarketPricesText(), button -> {
+                    config.marketPricesEnabled = !config.marketPricesEnabled;
+                    button.setMessage(getMarketPricesText());
+                }).bounds(leftColX, marketY, colWidth, buttonHeight).build();
+                this.addRenderableWidget(this.marketPricesButton);
+
+                this.manipulationDetectorButton = Button.builder(getManipulationDetectorText(), button -> {
+                    config.manipulationDetectorEnabled = !config.manipulationDetectorEnabled;
+                    button.setMessage(getManipulationDetectorText());
+                }).bounds(rightColX, marketY, colWidth, buttonHeight).build();
+                this.addRenderableWidget(this.manipulationDetectorButton);
+
+                this.offerCalculatorButton = Button.builder(getOfferCalculatorText(), button -> {
+                    config.offerCalculatorEnabled = !config.offerCalculatorEnabled;
+                    button.setMessage(getOfferCalculatorText());
+                }).bounds(leftColX, marketY + gap, colWidth, buttonHeight).build();
+                this.addRenderableWidget(this.offerCalculatorButton);
+
+                this.counterOfferCalcButton = Button.builder(getCounterOfferCalcText(), button -> {
+                    config.counterOfferCalcEnabled = !config.counterOfferCalcEnabled;
+                    button.setMessage(getCounterOfferCalcText());
+                }).bounds(rightColX, marketY + gap, colWidth, buttonHeight).build();
+                this.addRenderableWidget(this.counterOfferCalcButton);
+
+                this.profitLedgerButton = Button.builder(getProfitLedgerText(), button -> {
+                    config.profitLedgerEnabled = !config.profitLedgerEnabled;
+                    button.setMessage(getProfitLedgerText());
+                }).bounds(leftColX, marketY + gap * 2, colWidth, buttonHeight).build();
+                this.addRenderableWidget(this.profitLedgerButton);
+
+                this.marketCacheTtlButton = Button.builder(getMarketCacheTtlText(), button -> {
+                    config.marketCacheTtlMinutes = nextPreset(config.marketCacheTtlMinutes, CACHE_TTL_PRESETS);
+                    button.setMessage(getMarketCacheTtlText());
+                }).bounds(rightColX, marketY + gap * 2, colWidth, buttonHeight).build();
+                this.addRenderableWidget(this.marketCacheTtlButton);
+
+                int marginWidth = 102;
+                int marginGap = 6;
+                int marginRowY = marketY + gap * 3;
+
+                this.offerMarginLowButton = Button.builder(getOfferMarginLowText(), button -> {
+                    config.offerMarginLow = nextPreset(config.offerMarginLow, MARGIN_PRESETS_LOW);
+                    button.setMessage(getOfferMarginLowText());
+                }).bounds(leftColX, marginRowY, marginWidth, buttonHeight).build();
+                this.addRenderableWidget(this.offerMarginLowButton);
+
+                this.offerMarginMidButton = Button.builder(getOfferMarginMidText(), button -> {
+                    config.offerMarginMid = nextPreset(config.offerMarginMid, MARGIN_PRESETS_MID);
+                    button.setMessage(getOfferMarginMidText());
+                }).bounds(leftColX + marginWidth + marginGap, marginRowY, marginWidth, buttonHeight).build();
+                this.addRenderableWidget(this.offerMarginMidButton);
+
+                this.offerMarginHighButton = Button.builder(getOfferMarginHighText(), button -> {
+                    config.offerMarginHigh = nextPreset(config.offerMarginHigh, MARGIN_PRESETS_HIGH);
+                    button.setMessage(getOfferMarginHighText());
+                }).bounds(leftColX + (marginWidth + marginGap) * 2, marginRowY, marginWidth, buttonHeight).build();
+                this.addRenderableWidget(this.offerMarginHighButton);
+            }
             case UPDATES -> {
                 this.updateCheckerButton = Button.builder(getUpdateCheckerText(), button -> {
                     cancelPendingKeyBinding();
@@ -272,21 +359,20 @@ public class LazyBallerConfigScreen extends Screen {
     }
 
     private static int nextCooldownPreset(int current) {
-        for (int preset : COOLDOWN_PRESETS) {
-            if (preset > current) {
-                return preset;
-            }
-        }
-        return COOLDOWN_PRESETS[0];
+        return nextPreset(current, COOLDOWN_PRESETS);
     }
 
     private static int nextMaxSpendPreset(int current) {
-        for (int preset : MAX_SPEND_PRESETS) {
+        return nextPreset(current, MAX_SPEND_PRESETS);
+    }
+
+    private static int nextPreset(int current, int[] presets) {
+        for (int preset : presets) {
             if (preset > current) {
                 return preset;
             }
         }
-        return MAX_SPEND_PRESETS[0];
+        return presets[0];
     }
 
     private void selectTab(ConfigTab tab) {
@@ -454,6 +540,46 @@ public class LazyBallerConfigScreen extends Screen {
     private Component getMaxSpendPercentText() {
         return Component.literal("Max Spend Limit: ")
                 .append(Component.literal(config.maxSpendPercent + "%").withStyle(ChatFormatting.YELLOW));
+    }
+
+    private Component getMarketPricesText() {
+        return toggleText("Market Prices: ", config.marketPricesEnabled);
+    }
+
+    private Component getManipulationDetectorText() {
+        return toggleText("Manipulation Alert: ", config.manipulationDetectorEnabled);
+    }
+
+    private Component getOfferCalculatorText() {
+        return toggleText("Offer Calc: ", config.offerCalculatorEnabled);
+    }
+
+    private Component getCounterOfferCalcText() {
+        return toggleText("Chat Counter Calc: ", config.counterOfferCalcEnabled);
+    }
+
+    private Component getProfitLedgerText() {
+        return toggleText("Profit Ledger: ", config.profitLedgerEnabled);
+    }
+
+    private Component getMarketCacheTtlText() {
+        return Component.literal("Cache TTL: ")
+                .append(Component.literal(config.marketCacheTtlMinutes + "m").withStyle(ChatFormatting.YELLOW));
+    }
+
+    private Component getOfferMarginLowText() {
+        return Component.literal("Low: ")
+                .append(Component.literal("-" + config.offerMarginLow + "%").withStyle(ChatFormatting.YELLOW));
+    }
+
+    private Component getOfferMarginMidText() {
+        return Component.literal("Mid: ")
+                .append(Component.literal("-" + config.offerMarginMid + "%").withStyle(ChatFormatting.YELLOW));
+    }
+
+    private Component getOfferMarginHighText() {
+        return Component.literal("High: ")
+                .append(Component.literal("-" + config.offerMarginHigh + "%").withStyle(ChatFormatting.YELLOW));
     }
 
     private static Component toggleText(String label, boolean enabled) {

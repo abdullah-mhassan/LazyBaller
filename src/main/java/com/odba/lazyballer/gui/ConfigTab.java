@@ -22,6 +22,7 @@ public enum ConfigTab {
     VISITORS("Visitors"),
     ADS_AND_CHAT("Ads & Chat"),
     TRADE_SHIELD("Trade Shield"),
+    MARKET("Market"),
     UPDATES("Updates");
 
     private final String title;

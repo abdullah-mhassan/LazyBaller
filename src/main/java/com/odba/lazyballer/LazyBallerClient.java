@@ -28,12 +28,14 @@ import com.odba.lazyballer.core.ad.AdDeliveryMode;
 import com.odba.lazyballer.core.ad.AdTemplateEngine;
 import com.odba.lazyballer.core.chat.FocusModeFilter;
 import com.odba.lazyballer.core.chat.QuickReplyRegistry;
+import com.odba.lazyballer.core.guard.IslandScamDetector;
 import com.odba.lazyballer.core.update.ModrinthUpdateClient;
 import com.odba.lazyballer.core.update.UpdateInfo;
 import com.odba.lazyballer.core.update.UpdateSessionTracker;
 import com.odba.lazyballer.core.visitor.BlacklistManager;
 import com.odba.lazyballer.core.visitor.MissedVisitorLog;
 import com.odba.lazyballer.gui.LazyBallerConfigScreen;
+import com.odba.lazyballer.trade.TradeScreenController;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
@@ -110,6 +112,8 @@ public class LazyBallerClient implements ClientModInitializer {
                 "key.lazyballer.decline",
                 InputConstants.getKey("key.keyboard.f7").getValue(),
                 KEY_CATEGORY));
+
+        TradeScreenController.register();
 
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
             dispatcher.register(ClientCommands.literal("lazyballer")
@@ -213,6 +217,37 @@ public class LazyBallerClient implements ClientModInitializer {
             LazyBallerConfig config = LazyBallerConfig.getInstance();
             if (!config.enabled) {
                 return;
+            }
+
+            if (config.islandScamGuardEnabled) {
+                Optional<IslandScamDetector.ScamAlert> scamAlert = IslandScamDetector.detect(message.getString());
+                if (scamAlert.isPresent()) {
+                    IslandScamDetector.ScamAlert alert = scamAlert.get();
+                    Minecraft client = Minecraft.getInstance();
+                    if (client.player != null) {
+                        client.player.playSound(SoundEvents.VILLAGER_NO, 1.0F, 0.7F);
+                        String alertLabel = alert.type() == IslandScamDetector.AlertType.COOP_SCAM
+                                ? "CO-OP SCAM"
+                                : "PARTY WARP";
+                        client.player.sendSystemMessage(prefix()
+                                .append(Component.literal("[SCAM GUARD] " + alertLabel + " ")
+                                        .withStyle(ChatFormatting.RED, ChatFormatting.BOLD))
+                                .append(Component.literal(alert.offender() + ": ")
+                                        .withStyle(ChatFormatting.YELLOW, ChatFormatting.BOLD))
+                                .append(Component.literal(alert.reason())
+                                        .withStyle(ChatFormatting.RED, ChatFormatting.BOLD)));
+                        if (client.gui != null && client.gui.hud != null) {
+                            String titleText = alert.type() == IslandScamDetector.AlertType.COOP_SCAM
+                                    ? "CO-OP SCAM WARNING!"
+                                    : "PARTY WARP WARNING!";
+                            client.gui.hud.setTitle(Component.literal(titleText)
+                                    .withStyle(ChatFormatting.RED, ChatFormatting.BOLD));
+                            client.gui.hud.setSubtitle(Component.literal(alert.offender() + " - " + alert.reason())
+                                    .withStyle(ChatFormatting.YELLOW));
+                            client.gui.hud.setTimes(5, 100, 15);
+                        }
+                    }
+                }
             }
 
             Optional<String> parsedVisitor = VisitorMessageParser.parseVisitor(message.getString());

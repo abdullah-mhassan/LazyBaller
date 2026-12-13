@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Categorized `/lazyballer` Settings Screen** — organized settings into clean **General**, **Visitors**, and **Updates** tabs.
+- **Beta Updates Enabled by Default** — new installations now receive beta update notifications by default (can still be toggled off anytime in `/lazyballer` → **Updates**).
+
 ## [0.1.1] - 2026-12-09
 
 ### Added

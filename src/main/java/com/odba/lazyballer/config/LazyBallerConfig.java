@@ -20,6 +20,7 @@ package com.odba.lazyballer.config;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonIOException;
+import com.odba.lazyballer.core.ad.AdDeliveryMode;
 import net.fabricmc.loader.api.FabricLoader;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -30,16 +31,127 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 public class LazyBallerConfig {
     private static final Logger LOGGER = LoggerFactory.getLogger("lazyballer");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    public static final int CURRENT_CONFIG_VERSION = 2;
 
+    public int configVersion = 0;
     public boolean enabled = true;
     public boolean checkForUpdates = true;
-    public boolean notifyBetaUpdates = false;
+    public boolean notifyBetaUpdates = true;
+
+    public AdDeliveryMode adDeliveryMode = AdDeliveryMode.CHAT_PREFILL;
+    public String adBudget = "500m";
+    public String adIgnOverride = "";
+    public String adMin = "5m";
+    public String adMax = "500m";
+    public String adRules = "no skins/dyes";
+    public int adCooldownSeconds = 15;
+    public List<String> adTemplates = defaultAdTemplates();
+    public boolean visitorAlertSound = true;
+    public List<String> blacklistedPlayers = new ArrayList<>();
+    public boolean focusModeEnabled = false;
+    public Map<String, String> quickReplies = defaultQuickReplies();
 
     private static LazyBallerConfig instance;
+
+    private static List<String> defaultAdTemplates() {
+        return new ArrayList<>(List.of(
+                "Lowballing {budget} purse! {rules} | Min {min} | /visit {ign}",
+                "Buying items! {budget} budget ({min}+) - {rules} -> /visit {ign}",
+                "/visit me Lowballing with {budget}! Min {min}, {rules}"
+        ));
+    }
+
+    private static Map<String, String> defaultQuickReplies() {
+        Map<String, String> replies = new LinkedHashMap<>();
+        replies.put("noskins", "Sorry, I don't buy skins or dyes.");
+        replies.put("nomani", "Sorry, I don't buy manipulated items.");
+        replies.put("offer", "Here is my offer - let me know if that works!");
+        replies.put("pass", "No thanks, I'll pass on this one.");
+        return replies;
+    }
+
+    public void sanitize() {
+        adCooldownSeconds = Math.clamp(adCooldownSeconds, 0, 300);
+
+        if (adDeliveryMode == null) {
+            adDeliveryMode = AdDeliveryMode.CHAT_PREFILL;
+        }
+        if (adBudget == null) {
+            adBudget = "500m";
+        }
+        if (adIgnOverride == null) {
+            adIgnOverride = "";
+        }
+        if (adMin == null) {
+            adMin = "5m";
+        }
+        if (adMax == null) {
+            adMax = "500m";
+        }
+        if (adRules == null) {
+            adRules = "no skins/dyes";
+        }
+
+        if (adTemplates == null) {
+            adTemplates = defaultAdTemplates();
+        } else {
+            List<String> cleanedTemplates = new ArrayList<>();
+            for (String template : adTemplates) {
+                if (template != null) {
+                    cleanedTemplates.add(template);
+                }
+            }
+            adTemplates = cleanedTemplates;
+        }
+
+        if (blacklistedPlayers == null) {
+            blacklistedPlayers = new ArrayList<>();
+        } else {
+            List<String> cleanedBlacklist = new ArrayList<>();
+            for (String player : blacklistedPlayers) {
+                if (player != null && !player.isBlank()) {
+                    cleanedBlacklist.add(player);
+                }
+            }
+            blacklistedPlayers = cleanedBlacklist;
+        }
+
+        if (quickReplies == null) {
+            quickReplies = defaultQuickReplies();
+        } else {
+            Map<String, String> cleanedReplies = new LinkedHashMap<>();
+            for (Map.Entry<String, String> entry : quickReplies.entrySet()) {
+                if (entry.getKey() != null && entry.getValue() != null) {
+                    cleanedReplies.put(entry.getKey(), entry.getValue());
+                }
+            }
+            quickReplies = cleanedReplies;
+        }
+    }
+
+    public boolean migrateIfNeeded() {
+        if (this.configVersion < CURRENT_CONFIG_VERSION) {
+            this.notifyBetaUpdates = true;
+            this.configVersion = CURRENT_CONFIG_VERSION;
+            return true;
+        }
+        return false;
+    }
+
+    private static LazyBallerConfig newDefaultConfig() {
+        LazyBallerConfig defaults = new LazyBallerConfig();
+        defaults.configVersion = CURRENT_CONFIG_VERSION;
+        defaults.sanitize();
+        return defaults;
+    }
 
     private static Path defaultConfigPath() {
         return FabricLoader.getInstance().getConfigDir().resolve("lazyballer.json");
@@ -58,7 +170,7 @@ public class LazyBallerConfig {
 
     public static void save() {
         if (instance == null) {
-            instance = new LazyBallerConfig();
+            instance = newDefaultConfig();
         }
         save(instance, defaultConfigPath());
     }
@@ -66,7 +178,7 @@ public class LazyBallerConfig {
     public static LazyBallerConfig load(Path configPath) {
         if (configPath == null) {
             LOGGER.warn("LazyBaller config path is null, using defaults");
-            return new LazyBallerConfig();
+            return newDefaultConfig();
         }
 
         if (Files.exists(configPath)) {
@@ -74,16 +186,21 @@ public class LazyBallerConfig {
                 LazyBallerConfig loaded = GSON.fromJson(reader, LazyBallerConfig.class);
                 if (loaded == null) {
                     LOGGER.warn("LazyBaller config at {} was empty or null, using defaults", configPath);
-                    return new LazyBallerConfig();
+                    return newDefaultConfig();
+                }
+                boolean migrated = loaded.migrateIfNeeded();
+                loaded.sanitize();
+                if (migrated) {
+                    save(loaded, configPath);
                 }
                 return loaded;
             } catch (Exception e) {
                 LOGGER.warn("Failed to load LazyBaller config from {}, using defaults", configPath, e);
-                return new LazyBallerConfig();
+                return newDefaultConfig();
             }
         }
 
-        LazyBallerConfig defaults = new LazyBallerConfig();
+        LazyBallerConfig defaults = newDefaultConfig();
         save(defaults, configPath);
         return defaults;
     }
@@ -94,7 +211,11 @@ public class LazyBallerConfig {
             return;
         }
 
-        LazyBallerConfig toSave = config != null ? config : new LazyBallerConfig();
+        LazyBallerConfig toSave = config != null ? config : newDefaultConfig();
+        if (toSave.configVersion < CURRENT_CONFIG_VERSION) {
+            toSave.configVersion = CURRENT_CONFIG_VERSION;
+        }
+        toSave.sanitize();
         try {
             Path parent = configPath.getParent();
             if (parent != null) {

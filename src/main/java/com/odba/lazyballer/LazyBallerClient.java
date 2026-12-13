@@ -19,18 +19,24 @@ package com.odba.lazyballer;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.brigadier.Command;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import com.odba.lazyballer.config.LazyBallerConfig;
 import com.odba.lazyballer.core.SkyBlockDetector;
 import com.odba.lazyballer.core.VisitorMessageParser;
 import com.odba.lazyballer.core.VisitorPromptTracker;
+import com.odba.lazyballer.core.ad.AdDeliveryMode;
+import com.odba.lazyballer.core.ad.AdTemplateEngine;
+import com.odba.lazyballer.core.chat.FocusModeFilter;
+import com.odba.lazyballer.core.chat.QuickReplyRegistry;
 import com.odba.lazyballer.core.update.ModrinthUpdateClient;
 import com.odba.lazyballer.core.update.UpdateInfo;
 import com.odba.lazyballer.core.update.UpdateSessionTracker;
+import com.odba.lazyballer.core.visitor.BlacklistManager;
+import com.odba.lazyballer.core.visitor.MissedVisitorLog;
 import com.odba.lazyballer.gui.LazyBallerConfigScreen;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
-import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
@@ -38,18 +44,22 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
 import net.minecraft.resources.Identifier;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.scores.DisplaySlot;
 import net.minecraft.world.scores.Objective;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.net.URI;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -66,6 +76,8 @@ public class LazyBallerClient implements ClientModInitializer {
     private static KeyMapping declineKey;
 
     private static final VisitorPromptTracker PROMPT_TRACKER = new VisitorPromptTracker();
+    private static final AdTemplateEngine AD_ENGINE = new AdTemplateEngine();
+    private static final MissedVisitorLog MISSED_VISITOR_LOG = new MissedVisitorLog();
     private static final ModrinthUpdateClient UPDATE_CLIENT = new ModrinthUpdateClient();
     private static final UpdateSessionTracker UPDATE_TRACKER = new UpdateSessionTracker();
     private static final ExecutorService UPDATE_EXECUTOR = Executors.newSingleThreadExecutor(runnable -> {
@@ -75,6 +87,7 @@ public class LazyBallerClient implements ClientModInitializer {
     });
 
     private static boolean shouldOpenConfig = false;
+    private static String pendingChatPrefill = null;
 
     public static KeyMapping getAcceptKey() {
         return acceptKey;
@@ -100,7 +113,6 @@ public class LazyBallerClient implements ClientModInitializer {
 
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
             dispatcher.register(ClientCommands.literal("lazyballer")
-                    .requires(FabricClientCommandSource::attended)
                     .executes(context -> {
                         // Schedule the GUI to open on the next tick
                         // This prevents the chat screen's closing action from immediately closing our
@@ -112,13 +124,89 @@ public class LazyBallerClient implements ClientModInitializer {
                             .executes(context -> {
                                 triggerManualUpdateCheck();
                                 return Command.SINGLE_SUCCESS;
-                            })));
+                            }))
+                    .then(ClientCommands.literal("ad")
+                            .executes(context -> {
+                                triggerAd();
+                                return Command.SINGLE_SUCCESS;
+                            }))
+                    .then(ClientCommands.literal("budget")
+                            .then(ClientCommands.argument("amount", StringArgumentType.greedyString())
+                                    .executes(context -> {
+                                        updateAdBudget(StringArgumentType.getString(context, "amount"));
+                                        return Command.SINGLE_SUCCESS;
+                                    })))
+                    .then(ClientCommands.literal("focus")
+                            .executes(context -> {
+                                toggleFocusMode();
+                                return Command.SINGLE_SUCCESS;
+                            }))
+                    .then(ClientCommands.literal("reply")
+                            .executes(context -> {
+                                listQuickReplies();
+                                return Command.SINGLE_SUCCESS;
+                            })
+                            .then(ClientCommands.argument("name", StringArgumentType.word())
+                                    .suggests((context, builder) -> SharedSuggestionProvider.suggest(
+                                            QuickReplyRegistry.keys(LazyBallerConfig.getInstance().quickReplies),
+                                            builder))
+                                    .executes(context -> {
+                                        triggerQuickReply(StringArgumentType.getString(context, "name"));
+                                        return Command.SINGLE_SUCCESS;
+                                    })))
+                    .then(ClientCommands.literal("missed")
+                            .executes(context -> {
+                                showMissedVisitors();
+                                return Command.SINGLE_SUCCESS;
+                            })
+                            .then(ClientCommands.literal("clear")
+                                    .executes(context -> {
+                                        clearMissedVisitors();
+                                        return Command.SINGLE_SUCCESS;
+                                    })))
+                    .then(ClientCommands.literal("blacklist")
+                            .executes(context -> {
+                                listBlacklist();
+                                return Command.SINGLE_SUCCESS;
+                            })
+                            .then(ClientCommands.literal("add")
+                                    .then(ClientCommands.argument("name", StringArgumentType.word())
+                                            .executes(context -> {
+                                                addToBlacklist(StringArgumentType.getString(context, "name"));
+                                                return Command.SINGLE_SUCCESS;
+                                            })))
+                            .then(ClientCommands.literal("remove")
+                                    .then(ClientCommands.argument("name", StringArgumentType.word())
+                                            .suggests((context, builder) -> SharedSuggestionProvider.suggest(
+                                                    BlacklistManager.snapshot(
+                                                            LazyBallerConfig.getInstance().blacklistedPlayers),
+                                                    builder))
+                                            .executes(context -> {
+                                                removeFromBlacklist(StringArgumentType.getString(context, "name"));
+                                                return Command.SINGLE_SUCCESS;
+                                            })))
+                            .then(ClientCommands.literal("list")
+                                    .executes(context -> {
+                                        listBlacklist();
+                                        return Command.SINGLE_SUCCESS;
+                                    }))));
         });
 
         startStartupUpdateCheck();
 
+        ClientReceiveMessageEvents.ALLOW_GAME.register((message, overlay) -> {
+            if (overlay || message == null) {
+                return true;
+            }
+            LazyBallerConfig config = LazyBallerConfig.getInstance();
+            if (!config.enabled || !config.focusModeEnabled) {
+                return true;
+            }
+            return FocusModeFilter.shouldAllowMessage(message.getString());
+        });
+
         ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
-            if (overlay) {
+            if (overlay || message == null) {
                 return;
             }
 
@@ -132,47 +220,52 @@ public class LazyBallerClient implements ClientModInitializer {
                 String visitorName = parsedVisitor.get();
 
                 Minecraft client = Minecraft.getInstance();
-                if (client.player != null) {
+                if (client.player == null) {
+                    return;
+                }
+
+                VisitorPromptTracker.EnqueueResult result = PROMPT_TRACKER.enqueueVisitor(visitorName);
+                if (result == VisitorPromptTracker.EnqueueResult.IGNORED
+                        || result == VisitorPromptTracker.EnqueueResult.DUPLICATE) {
+                    return;
+                }
+
+                if (config.visitorAlertSound) {
+                    client.player.playSound(SoundEvents.EXPERIENCE_ORB_PICKUP, 1.0F, 1.0F);
+                }
+
+                boolean blacklisted = BlacklistManager.isBlacklisted(config.blacklistedPlayers, visitorName);
+
+                if (result == VisitorPromptTracker.EnqueueResult.ACTIVATED) {
                     drainKeyClicks();
-                    PROMPT_TRACKER.onVisitorDetected(visitorName);
-
-                    String acceptKeyName = acceptKey != null
-                            ? acceptKey.getTranslatedKeyMessage().getString()
-                            : "Unbound";
-                    String declineKeyName = declineKey != null
-                            ? declineKey.getTranslatedKeyMessage().getString()
-                            : "Unbound";
-
-                    client.player.sendSystemMessage(prefix()
-                            .append(Component.literal(visitorName).withStyle(ChatFormatting.YELLOW))
-                            .append(Component.literal(" is visiting your island!").withStyle(ChatFormatting.WHITE)));
-                    client.player.sendSystemMessage(prefix()
-                            .append(Component.literal("Press ").withStyle(ChatFormatting.GREEN))
-                            .append(Component.literal("[" + acceptKeyName + "]")
-                                    .withStyle(ChatFormatting.YELLOW, ChatFormatting.BOLD))
-                            .append(Component.literal(" to warp home ").withStyle(ChatFormatting.GREEN))
-                            .append(Component.literal("| ").withStyle(ChatFormatting.DARK_GRAY))
-                            .append(Component.literal("Press ").withStyle(ChatFormatting.RED))
-                            .append(Component.literal("[" + declineKeyName + "]")
-                                    .withStyle(ChatFormatting.YELLOW, ChatFormatting.BOLD))
-                            .append(Component.literal(" to ignore").withStyle(ChatFormatting.RED)));
-
-                    if (client.gui != null && client.gui.hud != null) {
-                        client.gui.hud.setTitle(
-                                Component.literal(visitorName).withStyle(ChatFormatting.GREEN, ChatFormatting.BOLD));
-                        client.gui.hud.setSubtitle(
-                                Component.literal("[" + acceptKeyName + "] Warp Home  |  [" + declineKeyName + "] Ignore")
-                                        .withStyle(ChatFormatting.YELLOW));
-                        client.gui.hud.setTimes(10, 170, 20);
+                    announceActiveVisitor(client, visitorName, blacklisted);
+                } else if (result == VisitorPromptTracker.EnqueueResult.QUEUED) {
+                    MutableComponent queuedMessage = prefix();
+                    if (blacklisted) {
+                        queuedMessage.append(Component.literal("[BLACKLISTED] ")
+                                .withStyle(ChatFormatting.RED, ChatFormatting.BOLD));
                     }
+                    queuedMessage.append(Component.literal(visitorName)
+                                    .withStyle(blacklisted ? ChatFormatting.RED : ChatFormatting.YELLOW))
+                            .append(Component.literal(" queued (#" + PROMPT_TRACKER.getQueuedCount() + " waiting)")
+                                    .withStyle(ChatFormatting.GRAY));
+                    client.player.sendSystemMessage(queuedMessage);
+                    client.player.sendSystemMessage(buildVisitorActionsMessage(visitorName));
                 }
             }
         });
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            if (client.player == null) {
+                pendingChatPrefill = null;
+            }
             if (shouldOpenConfig && client.gui != null) {
                 shouldOpenConfig = false;
                 client.gui.setScreen(new LazyBallerConfigScreen(null));
+            } else if (pendingChatPrefill != null && client.gui != null) {
+                String prefill = pendingChatPrefill;
+                pendingChatPrefill = null;
+                client.gui.setScreen(new ChatScreen(prefill, false));
             }
 
             if (UPDATE_TRACKER.hasPendingStartupUpdate() && isInHypixelSkyBlock(client)) {
@@ -205,6 +298,7 @@ public class LazyBallerClient implements ClientModInitializer {
                         if (client.player.connection != null) {
                             client.player.connection.sendCommand("warp home");
                         }
+                        announceNextPromotedVisitor(client);
                     }
                     return;
                 }
@@ -217,6 +311,7 @@ public class LazyBallerClient implements ClientModInitializer {
                         client.player.sendSystemMessage(prefix()
                                 .append(Component.literal("Ignored visitor ").withStyle(ChatFormatting.RED))
                                 .append(Component.literal(declinedVisitor.get()).withStyle(ChatFormatting.YELLOW)));
+                        announceNextPromotedVisitor(client);
                     }
                     return;
                 }
@@ -226,9 +321,11 @@ public class LazyBallerClient implements ClientModInitializer {
             if (expiredVisitor.isPresent()) {
                 drainKeyClicks();
                 clearHudTitles(client);
+                MISSED_VISITOR_LOG.record(expiredVisitor.get());
                 client.player.sendSystemMessage(prefix()
                         .append(Component.literal("Warp command expired for ").withStyle(ChatFormatting.GRAY))
                         .append(Component.literal(expiredVisitor.get()).withStyle(ChatFormatting.YELLOW)));
+                announceNextPromotedVisitor(client);
             }
         });
     }
@@ -252,6 +349,322 @@ public class LazyBallerClient implements ClientModInitializer {
         while (declineKey != null && declineKey.consumeClick()) {
             // Discard queued clicks outside an active prompt
         }
+    }
+
+    private static void announceNextPromotedVisitor(Minecraft client) {
+        if (!PROMPT_TRACKER.isPending() || client == null || client.player == null) {
+            return;
+        }
+        String nextVisitor = PROMPT_TRACKER.getVisitorName();
+        boolean blacklisted = BlacklistManager.isBlacklisted(
+                LazyBallerConfig.getInstance().blacklistedPlayers, nextVisitor);
+        announceActiveVisitor(client, nextVisitor, blacklisted);
+    }
+
+    private static void announceActiveVisitor(Minecraft client, String visitorName, boolean blacklisted) {
+        if (client == null || client.player == null) {
+            return;
+        }
+
+        String acceptKeyName = acceptKey != null
+                ? acceptKey.getTranslatedKeyMessage().getString()
+                : "Unbound";
+        String declineKeyName = declineKey != null
+                ? declineKey.getTranslatedKeyMessage().getString()
+                : "Unbound";
+
+        MutableComponent arrivalMessage = prefix();
+        if (blacklisted) {
+            arrivalMessage.append(Component.literal("[BLACKLISTED] ")
+                    .withStyle(ChatFormatting.RED, ChatFormatting.BOLD));
+        }
+        arrivalMessage.append(Component.literal(visitorName)
+                        .withStyle(blacklisted ? ChatFormatting.RED : ChatFormatting.YELLOW))
+                .append(Component.literal(" is visiting your island!").withStyle(ChatFormatting.WHITE));
+        client.player.sendSystemMessage(arrivalMessage);
+
+        client.player.sendSystemMessage(prefix()
+                .append(Component.literal("Press ").withStyle(ChatFormatting.GREEN))
+                .append(Component.literal("[" + acceptKeyName + "]")
+                        .withStyle(ChatFormatting.YELLOW, ChatFormatting.BOLD))
+                .append(Component.literal(" to warp home ").withStyle(ChatFormatting.GREEN))
+                .append(Component.literal("| ").withStyle(ChatFormatting.DARK_GRAY))
+                .append(Component.literal("Press ").withStyle(ChatFormatting.RED))
+                .append(Component.literal("[" + declineKeyName + "]")
+                        .withStyle(ChatFormatting.YELLOW, ChatFormatting.BOLD))
+                .append(Component.literal(" to ignore").withStyle(ChatFormatting.RED)));
+
+        client.player.sendSystemMessage(buildVisitorActionsMessage(visitorName));
+
+        if (client.gui != null && client.gui.hud != null) {
+            Component title = blacklisted
+                    ? Component.literal("[BLACKLISTED] " + visitorName)
+                            .withStyle(ChatFormatting.RED, ChatFormatting.BOLD)
+                    : Component.literal(visitorName)
+                            .withStyle(ChatFormatting.GREEN, ChatFormatting.BOLD);
+            MutableComponent subtitle = blacklisted
+                    ? Component.literal("[BLACKLISTED] ").withStyle(ChatFormatting.RED, ChatFormatting.BOLD)
+                    : Component.empty();
+            subtitle.append(Component.literal("[" + acceptKeyName + "] Warp Home  |  [" + declineKeyName + "] Ignore")
+                    .withStyle(ChatFormatting.YELLOW));
+            client.gui.hud.setTitle(title);
+            client.gui.hud.setSubtitle(subtitle);
+            client.gui.hud.setTimes(10, 170, 20);
+        }
+    }
+
+    private static Component buildVisitorActionsMessage(String visitorName) {
+        MutableComponent warpHome = Component.literal("[Warp Home]")
+                .withStyle(Style.EMPTY
+                        .withColor(ChatFormatting.GREEN)
+                        .withClickEvent(new ClickEvent.RunCommand("/warp home"))
+                        .withHoverEvent(new HoverEvent.ShowText(Component.literal("Run /warp home"))));
+        MutableComponent trade = Component.literal("[Trade]")
+                .withStyle(Style.EMPTY
+                        .withColor(ChatFormatting.AQUA)
+                        .withClickEvent(new ClickEvent.SuggestCommand("/trade " + visitorName))
+                        .withHoverEvent(new HoverEvent.ShowText(Component.literal("Suggest /trade " + visitorName))));
+        MutableComponent kick = Component.literal("[Kick]")
+                .withStyle(Style.EMPTY
+                        .withColor(ChatFormatting.RED)
+                        .withClickEvent(new ClickEvent.RunCommand("/sbkick " + visitorName))
+                        .withHoverEvent(new HoverEvent.ShowText(Component.literal("Run /sbkick " + visitorName))));
+        MutableComponent blacklist = Component.literal("[Blacklist]")
+                .withStyle(Style.EMPTY
+                        .withColor(ChatFormatting.DARK_RED)
+                        .withClickEvent(new ClickEvent.RunCommand("/lazyballer blacklist add " + visitorName))
+                        .withHoverEvent(new HoverEvent.ShowText(Component.literal("Blacklist " + visitorName))));
+
+        Component separator = Component.literal(" | ").withStyle(ChatFormatting.DARK_GRAY);
+        return prefix()
+                .append(warpHome)
+                .append(separator.copy())
+                .append(trade)
+                .append(separator.copy())
+                .append(kick)
+                .append(separator)
+                .append(blacklist);
+    }
+
+    private static void triggerAd() {
+        Minecraft client = Minecraft.getInstance();
+        if (client == null || client.player == null) {
+            return;
+        }
+
+        LazyBallerConfig config = LazyBallerConfig.getInstance();
+        String loggedInIgn = client.getUser() != null ? client.getUser().getName() : "";
+        AdTemplateEngine.AdResult result = AD_ENGINE.nextAd(config, loggedInIgn);
+
+        switch (result.status()) {
+            case NO_TEMPLATES -> client.player.sendSystemMessage(prefix()
+                    .append(Component.literal("No ad templates configured.").withStyle(ChatFormatting.RED)));
+            case ON_COOLDOWN -> client.player.sendSystemMessage(prefix()
+                    .append(Component.literal("Ad cooldown: " + result.remainingCooldownSeconds() + "s remaining.")
+                            .withStyle(ChatFormatting.YELLOW)));
+            case READY -> {
+                if (config.adDeliveryMode == AdDeliveryMode.CLIPBOARD) {
+                    if (client.keyboardHandler != null) {
+                        client.keyboardHandler.setClipboard(result.message());
+                    }
+                    client.player.sendSystemMessage(prefix()
+                            .append(Component.literal("Ad copied to clipboard!").withStyle(ChatFormatting.GREEN)));
+                } else {
+                    pendingChatPrefill = result.message();
+                }
+            }
+        }
+    }
+
+    private static void updateAdBudget(String rawAmount) {
+        String amount = rawAmount != null ? rawAmount.trim() : "";
+        LazyBallerConfig config = LazyBallerConfig.getInstance();
+        config.adBudget = amount;
+        config.sanitize();
+        LazyBallerConfig.save();
+
+        Minecraft client = Minecraft.getInstance();
+        if (client != null && client.player != null) {
+            client.player.sendSystemMessage(prefix()
+                    .append(Component.literal("Ad budget set to ").withStyle(ChatFormatting.GREEN))
+                    .append(Component.literal(config.adBudget).withStyle(ChatFormatting.YELLOW)));
+        }
+    }
+
+    private static void toggleFocusMode() {
+        LazyBallerConfig config = LazyBallerConfig.getInstance();
+        config.focusModeEnabled = !config.focusModeEnabled;
+        LazyBallerConfig.save();
+
+        Minecraft client = Minecraft.getInstance();
+        if (client != null && client.player != null) {
+            client.player.sendSystemMessage(prefix()
+                    .append(Component.literal("Focus Mode: ").withStyle(ChatFormatting.WHITE))
+                    .append(Component.literal(config.focusModeEnabled ? "ON" : "OFF")
+                            .withStyle(config.focusModeEnabled ? ChatFormatting.GREEN : ChatFormatting.RED)));
+        }
+    }
+
+    private static void listQuickReplies() {
+        Minecraft client = Minecraft.getInstance();
+        if (client == null || client.player == null) {
+            return;
+        }
+
+        LazyBallerConfig config = LazyBallerConfig.getInstance();
+        List<String> keys = QuickReplyRegistry.keys(config.quickReplies);
+        if (keys.isEmpty()) {
+            client.player.sendSystemMessage(prefix()
+                    .append(Component.literal("No quick replies configured.").withStyle(ChatFormatting.GRAY)));
+            return;
+        }
+
+        MutableComponent message = prefix()
+                .append(Component.literal("Quick replies: ").withStyle(ChatFormatting.WHITE));
+        for (int i = 0; i < keys.size(); i++) {
+            String key = keys.get(i);
+            String preview = QuickReplyRegistry.find(config.quickReplies, key).orElse("");
+            if (i > 0) {
+                message.append(Component.literal(" "));
+            }
+            message.append(Component.literal("[" + key + "]")
+                    .withStyle(Style.EMPTY
+                            .withColor(ChatFormatting.AQUA)
+                            .withClickEvent(new ClickEvent.SuggestCommand(preview))
+                            .withHoverEvent(new HoverEvent.ShowText(Component.literal(preview)))));
+        }
+        client.player.sendSystemMessage(message);
+    }
+
+    private static void triggerQuickReply(String name) {
+        Minecraft client = Minecraft.getInstance();
+        if (client == null || client.player == null) {
+            return;
+        }
+
+        LazyBallerConfig config = LazyBallerConfig.getInstance();
+        Optional<String> reply = QuickReplyRegistry.find(config.quickReplies, name);
+        if (reply.isPresent()) {
+            pendingChatPrefill = reply.get();
+        } else {
+            client.player.sendSystemMessage(prefix()
+                    .append(Component.literal("Unknown quick reply: " + name).withStyle(ChatFormatting.RED)));
+        }
+    }
+
+    private static void showMissedVisitors() {
+        Minecraft client = Minecraft.getInstance();
+        if (client == null || client.player == null) {
+            return;
+        }
+
+        List<MissedVisitorLog.Entry> entries = MISSED_VISITOR_LOG.entriesNewestFirst();
+        if (entries.isEmpty()) {
+            client.player.sendSystemMessage(prefix()
+                    .append(Component.literal("No missed visitors this session.").withStyle(ChatFormatting.GRAY)));
+            return;
+        }
+
+        long now = System.currentTimeMillis();
+        int limit = Math.min(10, entries.size());
+        client.player.sendSystemMessage(prefix()
+                .append(Component.literal("Missed visitors (" + entries.size() + " total): ")
+                        .withStyle(ChatFormatting.GOLD)));
+        for (int i = 0; i < limit; i++) {
+            MissedVisitorLog.Entry entry = entries.get(i);
+            String age = formatRelativeAge(entry.timestampMillis(), now);
+            MutableComponent msgButton = Component.literal("[Msg]")
+                    .withStyle(Style.EMPTY
+                            .withColor(ChatFormatting.AQUA)
+                            .withClickEvent(new ClickEvent.SuggestCommand("/msg " + entry.playerName() + " "))
+                            .withHoverEvent(new HoverEvent.ShowText(
+                                    Component.literal("Message " + entry.playerName()))));
+            client.player.sendSystemMessage(prefix()
+                    .append(Component.literal(entry.playerName()).withStyle(ChatFormatting.YELLOW))
+                    .append(Component.literal(" (" + age + ") ").withStyle(ChatFormatting.GRAY))
+                    .append(msgButton));
+        }
+    }
+
+    private static void clearMissedVisitors() {
+        MISSED_VISITOR_LOG.clear();
+        Minecraft client = Minecraft.getInstance();
+        if (client != null && client.player != null) {
+            client.player.sendSystemMessage(prefix()
+                    .append(Component.literal("Cleared missed visitors log.").withStyle(ChatFormatting.GREEN)));
+        }
+    }
+
+    private static String formatRelativeAge(long timestampMillis, long nowMillis) {
+        long diffSeconds = Math.max(0L, (nowMillis - timestampMillis) / 1000L);
+        if (diffSeconds < 60L) {
+            return diffSeconds + "s ago";
+        }
+        if (diffSeconds < 3600L) {
+            return (diffSeconds / 60L) + "m ago";
+        }
+        return (diffSeconds / 3600L) + "h ago";
+    }
+
+    private static void addToBlacklist(String name) {
+        LazyBallerConfig config = LazyBallerConfig.getInstance();
+        boolean added = BlacklistManager.add(config.blacklistedPlayers, name);
+        if (added) {
+            config.sanitize();
+            LazyBallerConfig.save();
+        }
+        Minecraft client = Minecraft.getInstance();
+        if (client != null && client.player != null) {
+            if (added) {
+                client.player.sendSystemMessage(prefix()
+                        .append(Component.literal("Added ").withStyle(ChatFormatting.RED))
+                        .append(Component.literal(name.trim()).withStyle(ChatFormatting.YELLOW))
+                        .append(Component.literal(" to blacklist.").withStyle(ChatFormatting.RED)));
+            } else {
+                client.player.sendSystemMessage(prefix()
+                        .append(Component.literal(name + " is already blacklisted or invalid.")
+                                .withStyle(ChatFormatting.GRAY)));
+            }
+        }
+    }
+
+    private static void removeFromBlacklist(String name) {
+        LazyBallerConfig config = LazyBallerConfig.getInstance();
+        boolean removed = BlacklistManager.remove(config.blacklistedPlayers, name);
+        if (removed) {
+            config.sanitize();
+            LazyBallerConfig.save();
+        }
+        Minecraft client = Minecraft.getInstance();
+        if (client != null && client.player != null) {
+            if (removed) {
+                client.player.sendSystemMessage(prefix()
+                        .append(Component.literal("Removed ").withStyle(ChatFormatting.GREEN))
+                        .append(Component.literal(name.trim()).withStyle(ChatFormatting.YELLOW))
+                        .append(Component.literal(" from blacklist.").withStyle(ChatFormatting.GREEN)));
+            } else {
+                client.player.sendSystemMessage(prefix()
+                        .append(Component.literal(name + " was not on the blacklist.")
+                                .withStyle(ChatFormatting.GRAY)));
+            }
+        }
+    }
+
+    private static void listBlacklist() {
+        Minecraft client = Minecraft.getInstance();
+        if (client == null || client.player == null) {
+            return;
+        }
+        List<String> players = BlacklistManager.snapshot(LazyBallerConfig.getInstance().blacklistedPlayers);
+        if (players.isEmpty()) {
+            client.player.sendSystemMessage(prefix()
+                    .append(Component.literal("Blacklist is empty.").withStyle(ChatFormatting.GRAY)));
+            return;
+        }
+        client.player.sendSystemMessage(prefix()
+                .append(Component.literal("Blacklisted players (" + players.size() + "): ")
+                        .withStyle(ChatFormatting.RED))
+                .append(Component.literal(String.join(", ", players)).withStyle(ChatFormatting.YELLOW)));
     }
 
     private static void startStartupUpdateCheck() {

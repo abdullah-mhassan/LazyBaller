@@ -3,18 +3,24 @@ package com.odba.lazyballer.gui;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.odba.lazyballer.LazyBallerClient;
 import com.odba.lazyballer.config.LazyBallerConfig;
+import com.odba.lazyballer.core.ad.AdDeliveryMode;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
 
 public class LazyBallerConfigScreen extends Screen {
 
+    private static final int[] COOLDOWN_PRESETS = {0, 10, 15, 20, 30, 45, 60};
+
     private final Screen parent;
     private final LazyBallerConfig config;
+
+    private ConfigTab selectedTab = ConfigTab.defaultTab();
 
     private boolean bindingAcceptKey = false;
     private boolean bindingDeclineKey = false;
@@ -22,6 +28,12 @@ public class LazyBallerConfigScreen extends Screen {
     private Button enabledButton;
     private Button acceptKeyButton;
     private Button declineKeyButton;
+    private Button visitorAlertSoundButton;
+    private Button focusModeButton;
+    private Button adDeliveryButton;
+    private Button adCooldownButton;
+    private EditBox budgetEditBox;
+    private EditBox ignOverrideEditBox;
     private Button updateCheckerButton;
     private Button betaUpdatesButton;
 
@@ -33,70 +45,190 @@ public class LazyBallerConfigScreen extends Screen {
 
     @Override
     protected void init() {
+        cancelPendingKeyBinding();
         this.bindingAcceptKey = false;
         this.bindingDeclineKey = false;
+        this.enabledButton = null;
+        this.acceptKeyButton = null;
+        this.declineKeyButton = null;
+        this.visitorAlertSoundButton = null;
+        this.focusModeButton = null;
+        this.adDeliveryButton = null;
+        this.adCooldownButton = null;
+        this.budgetEditBox = null;
+        this.ignOverrideEditBox = null;
+        this.updateCheckerButton = null;
+        this.betaUpdatesButton = null;
 
         int centerX = this.width / 2;
-        int startY = Math.max(38, Math.min(50, (this.height - 150) / 2));
+
+        ConfigTab[] tabs = ConfigTab.values();
+        int tabY = 36;
+        int tabHeight = 20;
+        int tabGap = 6;
+        int tabWidth = Math.clamp((this.width - 40 - tabGap * (tabs.length - 1)) / tabs.length, 58, 90);
+        int totalTabsWidth = tabs.length * tabWidth + tabGap * (tabs.length - 1);
+        int tabStartX = centerX - totalTabsWidth / 2;
+
+        for (int i = 0; i < tabs.length; i++) {
+            ConfigTab tab = tabs[i];
+            boolean selected = tab == this.selectedTab;
+            Component tabTitle = selected
+                    ? Component.literal(tab.title()).withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD)
+                    : Component.literal(tab.title());
+            Button tabButton = Button.builder(tabTitle, button -> selectTab(tab))
+                    .bounds(tabStartX + i * (tabWidth + tabGap), tabY, tabWidth, tabHeight)
+                    .build();
+            tabButton.active = !selected;
+            this.addRenderableWidget(tabButton);
+        }
+
+        int contentY = Math.max(74, Math.min(92, (this.height - 96) / 2));
         int buttonWidth = 200;
         int buttonHeight = 20;
         int gap = 24;
 
-        // 1. Mod Enabled Toggle
-        this.enabledButton = Button.builder(getEnabledText(), button -> {
-            cancelPendingKeyBinding();
-            config.enabled = !config.enabled;
-            if (!config.enabled && this.minecraft != null) {
-                LazyBallerClient.clearActivePrompt(this.minecraft);
+        switch (this.selectedTab) {
+            case GENERAL -> {
+                this.enabledButton = Button.builder(getEnabledText(), button -> {
+                    cancelPendingKeyBinding();
+                    config.enabled = !config.enabled;
+                    if (!config.enabled && this.minecraft != null) {
+                        LazyBallerClient.clearActivePrompt(this.minecraft);
+                    }
+                    button.setMessage(getEnabledText());
+                }).bounds(centerX - buttonWidth / 2, contentY, buttonWidth, buttonHeight).build();
+                this.addRenderableWidget(this.enabledButton);
             }
-            button.setMessage(getEnabledText());
-        }).bounds(centerX - buttonWidth / 2, startY, buttonWidth, buttonHeight).build();
-        this.addRenderableWidget(this.enabledButton);
+            case VISITORS -> {
+                this.acceptKeyButton = Button.builder(getAcceptText(), button -> {
+                    bindingAcceptKey = true;
+                    bindingDeclineKey = false;
+                    button.setMessage(Component.literal("> PRESS A KEY <").withStyle(ChatFormatting.YELLOW, ChatFormatting.BOLD));
+                    if (this.declineKeyButton != null) {
+                        this.declineKeyButton.setMessage(getDeclineText());
+                    }
+                }).bounds(centerX - buttonWidth / 2, contentY, buttonWidth, buttonHeight).build();
+                this.addRenderableWidget(this.acceptKeyButton);
 
-        // 2. Bind Accept Key
-        this.acceptKeyButton = Button.builder(getAcceptText(), button -> {
-            bindingAcceptKey = true;
-            bindingDeclineKey = false;
-            button.setMessage(Component.literal("> PRESS A KEY <").withStyle(ChatFormatting.YELLOW, ChatFormatting.BOLD));
-            this.declineKeyButton.setMessage(getDeclineText());
-        }).bounds(centerX - buttonWidth / 2, startY + gap, buttonWidth, buttonHeight).build();
-        this.addRenderableWidget(this.acceptKeyButton);
+                this.declineKeyButton = Button.builder(getDeclineText(), button -> {
+                    bindingDeclineKey = true;
+                    bindingAcceptKey = false;
+                    button.setMessage(Component.literal("> PRESS A KEY <").withStyle(ChatFormatting.YELLOW, ChatFormatting.BOLD));
+                    if (this.acceptKeyButton != null) {
+                        this.acceptKeyButton.setMessage(getAcceptText());
+                    }
+                }).bounds(centerX - buttonWidth / 2, contentY + gap, buttonWidth, buttonHeight).build();
+                this.addRenderableWidget(this.declineKeyButton);
 
-        // 3. Bind Decline Key
-        this.declineKeyButton = Button.builder(getDeclineText(), button -> {
-            bindingDeclineKey = true;
-            bindingAcceptKey = false;
-            button.setMessage(Component.literal("> PRESS A KEY <").withStyle(ChatFormatting.YELLOW, ChatFormatting.BOLD));
-            this.acceptKeyButton.setMessage(getAcceptText());
-        }).bounds(centerX - buttonWidth / 2, startY + gap * 2, buttonWidth, buttonHeight).build();
-        this.addRenderableWidget(this.declineKeyButton);
+                this.visitorAlertSoundButton = Button.builder(getVisitorAlertSoundText(), button -> {
+                    cancelPendingKeyBinding();
+                    config.visitorAlertSound = !config.visitorAlertSound;
+                    button.setMessage(getVisitorAlertSoundText());
+                }).bounds(centerX - buttonWidth / 2, contentY + gap * 2, buttonWidth, buttonHeight).build();
+                this.addRenderableWidget(this.visitorAlertSoundButton);
+            }
+            case ADS_AND_CHAT -> {
+                int adsY = getAdsContentY();
 
-        // 4. Update Checker Toggle
-        this.updateCheckerButton = Button.builder(getUpdateCheckerText(), button -> {
-            cancelPendingKeyBinding();
-            config.checkForUpdates = !config.checkForUpdates;
-            button.setMessage(getUpdateCheckerText());
-        }).bounds(centerX - buttonWidth / 2, startY + gap * 3, buttonWidth, buttonHeight).build();
-        this.addRenderableWidget(this.updateCheckerButton);
+                this.focusModeButton = Button.builder(getFocusModeText(), button -> {
+                    config.focusModeEnabled = !config.focusModeEnabled;
+                    button.setMessage(getFocusModeText());
+                }).bounds(centerX - buttonWidth / 2, adsY, buttonWidth, buttonHeight).build();
+                this.addRenderableWidget(this.focusModeButton);
 
-        // 5. Beta Updates Toggle
-        this.betaUpdatesButton = Button.builder(getBetaUpdatesText(), button -> {
-            cancelPendingKeyBinding();
-            config.notifyBetaUpdates = !config.notifyBetaUpdates;
-            button.setMessage(getBetaUpdatesText());
-        }).bounds(centerX - buttonWidth / 2, startY + gap * 4, buttonWidth, buttonHeight).build();
-        this.addRenderableWidget(this.betaUpdatesButton);
+                this.adDeliveryButton = Button.builder(getAdDeliveryText(), button -> {
+                    AdDeliveryMode current = config.adDeliveryMode != null
+                            ? config.adDeliveryMode
+                            : AdDeliveryMode.CHAT_PREFILL;
+                    config.adDeliveryMode = current.next();
+                    button.setMessage(getAdDeliveryText());
+                }).bounds(centerX - buttonWidth / 2, adsY + 24, buttonWidth, buttonHeight).build();
+                this.addRenderableWidget(this.adDeliveryButton);
 
-        // 6. Done Button
+                this.adCooldownButton = Button.builder(getAdCooldownText(), button -> {
+                    config.adCooldownSeconds = nextCooldownPreset(config.adCooldownSeconds);
+                    button.setMessage(getAdCooldownText());
+                }).bounds(centerX - buttonWidth / 2, adsY + 48, buttonWidth, buttonHeight).build();
+                this.addRenderableWidget(this.adCooldownButton);
+
+                this.budgetEditBox = new EditBox(
+                        this.font,
+                        centerX - 20,
+                        adsY + 76,
+                        120,
+                        18,
+                        Component.literal("Budget")
+                );
+                this.budgetEditBox.setMaxLength(32);
+                this.budgetEditBox.setValue(config.adBudget != null ? config.adBudget : "");
+                this.budgetEditBox.setResponder(val -> config.adBudget = val);
+                this.addRenderableWidget(this.budgetEditBox);
+
+                this.ignOverrideEditBox = new EditBox(
+                        this.font,
+                        centerX - 20,
+                        adsY + 100,
+                        120,
+                        18,
+                        Component.literal("IGN Override")
+                );
+                this.ignOverrideEditBox.setMaxLength(16);
+                this.ignOverrideEditBox.setHint(Component.literal("Auto").withStyle(ChatFormatting.DARK_GRAY));
+                this.ignOverrideEditBox.setValue(config.adIgnOverride != null ? config.adIgnOverride : "");
+                this.ignOverrideEditBox.setResponder(val -> config.adIgnOverride = val);
+                this.addRenderableWidget(this.ignOverrideEditBox);
+            }
+            case UPDATES -> {
+                this.updateCheckerButton = Button.builder(getUpdateCheckerText(), button -> {
+                    cancelPendingKeyBinding();
+                    config.checkForUpdates = !config.checkForUpdates;
+                    button.setMessage(getUpdateCheckerText());
+                }).bounds(centerX - buttonWidth / 2, contentY, buttonWidth, buttonHeight).build();
+                this.addRenderableWidget(this.updateCheckerButton);
+
+                this.betaUpdatesButton = Button.builder(getBetaUpdatesText(), button -> {
+                    cancelPendingKeyBinding();
+                    config.notifyBetaUpdates = !config.notifyBetaUpdates;
+                    button.setMessage(getBetaUpdatesText());
+                }).bounds(centerX - buttonWidth / 2, contentY + gap, buttonWidth, buttonHeight).build();
+                this.addRenderableWidget(this.betaUpdatesButton);
+            }
+        }
+
+        // Done Button
         this.addRenderableWidget(Button.builder(Component.literal("Done"), button -> {
             cancelPendingKeyBinding();
             this.onClose();
         }).bounds(centerX - buttonWidth / 2, this.height - 30, buttonWidth, buttonHeight).build());
     }
 
+    private int getAdsContentY() {
+        return Math.max(70, Math.min(82, (this.height - 150) / 2));
+    }
+
+    private static int nextCooldownPreset(int current) {
+        for (int preset : COOLDOWN_PRESETS) {
+            if (preset > current) {
+                return preset;
+            }
+        }
+        return COOLDOWN_PRESETS[0];
+    }
+
+    private void selectTab(ConfigTab tab) {
+        if (tab == null || tab == this.selectedTab) {
+            return;
+        }
+        cancelPendingKeyBinding();
+        this.selectedTab = tab;
+        this.clearWidgets();
+        this.init();
+    }
+
     @Override
     public boolean keyPressed(KeyEvent event) {
-        if (bindingAcceptKey || bindingDeclineKey) {
+        if (this.selectedTab == ConfigTab.VISITORS && (bindingAcceptKey || bindingDeclineKey)) {
             InputConstants.Key pressed = InputConstants.getKey(event);
             InputConstants.Key escapeKey = InputConstants.getKey("key.keyboard.escape");
             if (!pressed.equals(escapeKey) && !pressed.equals(InputConstants.UNKNOWN)) {
@@ -127,11 +259,23 @@ public class LazyBallerConfigScreen extends Screen {
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         super.extractRenderState(graphics, mouseX, mouseY, partialTick);
-        graphics.centeredText(this.font, this.title, this.width / 2, 20, 0xFFFFFFFF);
+        graphics.centeredText(this.font, this.title, this.width / 2, 16, 0xFFFFFFFF);
+        int dividerHalf = Math.min(140, Math.max(80, (this.width - 40) / 2));
+        graphics.fill(this.width / 2 - dividerHalf, 62, this.width / 2 + dividerHalf, 63, 0x44FFFFFF);
+
+        if (this.selectedTab == ConfigTab.ADS_AND_CHAT) {
+            int centerX = this.width / 2;
+            int adsY = getAdsContentY();
+            int labelX = centerX - 100;
+            int labelOffsetY = (18 - this.font.lineHeight) / 2;
+            graphics.text(this.font, "Budget:", labelX, adsY + 76 + labelOffsetY, 0xFFE0E0E0);
+            graphics.text(this.font, "IGN Override:", labelX, adsY + 100 + labelOffsetY, 0xFFE0E0E0);
+        }
     }
 
     @Override
     public void onClose() {
+        cancelPendingKeyBinding();
         persistSettings();
         if (this.minecraft != null && this.minecraft.gui != null) {
             this.minecraft.gui.setScreen(this.parent);
@@ -158,6 +302,7 @@ public class LazyBallerConfigScreen extends Screen {
     }
 
     private void persistSettings() {
+        config.sanitize();
         LazyBallerConfig.save();
         if (!config.enabled) {
             LazyBallerClient.clearActivePrompt(this.minecraft);
@@ -184,6 +329,29 @@ public class LazyBallerConfigScreen extends Screen {
                 ? declineKey.getTranslatedKeyMessage().copy().withStyle(ChatFormatting.RED)
                 : Component.literal("Unbound").withStyle(ChatFormatting.RED);
         return Component.literal("Decline Warp Key: ").append(keyDisplay);
+    }
+
+    private Component getVisitorAlertSoundText() {
+        return Component.literal("Visitor Alert Sound: ")
+                .append(Component.literal(config.visitorAlertSound ? "ON" : "OFF")
+                        .withStyle(config.visitorAlertSound ? ChatFormatting.GREEN : ChatFormatting.RED));
+    }
+
+    private Component getFocusModeText() {
+        return Component.literal("Focus Mode: ")
+                .append(Component.literal(config.focusModeEnabled ? "ON" : "OFF")
+                        .withStyle(config.focusModeEnabled ? ChatFormatting.GREEN : ChatFormatting.RED));
+    }
+
+    private Component getAdDeliveryText() {
+        AdDeliveryMode mode = config.adDeliveryMode != null ? config.adDeliveryMode : AdDeliveryMode.CHAT_PREFILL;
+        return Component.literal("Ad Delivery: ")
+                .append(Component.literal(mode.displayName()).withStyle(ChatFormatting.AQUA));
+    }
+
+    private Component getAdCooldownText() {
+        return Component.literal("Ad Cooldown: ")
+                .append(Component.literal(config.adCooldownSeconds + "s").withStyle(ChatFormatting.YELLOW));
     }
 
     private Component getUpdateCheckerText() {

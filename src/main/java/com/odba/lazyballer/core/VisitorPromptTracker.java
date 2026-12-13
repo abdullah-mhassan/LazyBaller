@@ -17,23 +17,54 @@
 
 package com.odba.lazyballer.core;
 
+import java.util.ArrayDeque;
 import java.util.Optional;
 
 public final class VisitorPromptTracker {
 
     public static final int PROMPT_DURATION_TICKS = 200;
+    public static final int MAX_QUEUE_SIZE = 16;
 
+    public enum EnqueueResult {
+        IGNORED,
+        ACTIVATED,
+        QUEUED,
+        DUPLICATE
+    }
+
+    private final ArrayDeque<String> queue = new ArrayDeque<>();
     private boolean pending = false;
     private String visitorName = "";
     private int ticksRemaining = 0;
 
-    public void onVisitorDetected(String visitorName) {
+    public EnqueueResult enqueueVisitor(String visitorName) {
         if (visitorName == null || visitorName.isBlank()) {
-            return;
+            return EnqueueResult.IGNORED;
         }
-        this.pending = true;
-        this.visitorName = visitorName;
-        this.ticksRemaining = PROMPT_DURATION_TICKS;
+        String trimmed = visitorName.trim();
+        if (!pending) {
+            this.pending = true;
+            this.visitorName = trimmed;
+            this.ticksRemaining = PROMPT_DURATION_TICKS;
+            return EnqueueResult.ACTIVATED;
+        }
+        if (this.visitorName.equalsIgnoreCase(trimmed)) {
+            return EnqueueResult.DUPLICATE;
+        }
+        for (String queued : queue) {
+            if (queued.equalsIgnoreCase(trimmed)) {
+                return EnqueueResult.DUPLICATE;
+            }
+        }
+        if (queue.size() >= MAX_QUEUE_SIZE) {
+            return EnqueueResult.IGNORED;
+        }
+        queue.addLast(trimmed);
+        return EnqueueResult.QUEUED;
+    }
+
+    public void onVisitorDetected(String visitorName) {
+        enqueueVisitor(visitorName);
     }
 
     public Optional<String> tick() {
@@ -42,9 +73,7 @@ public final class VisitorPromptTracker {
         }
         ticksRemaining--;
         if (ticksRemaining <= 0) {
-            String expiredVisitor = visitorName;
-            clear();
-            return Optional.of(expiredVisitor);
+            return finishActiveVisitor();
         }
         return Optional.empty();
     }
@@ -61,6 +90,7 @@ public final class VisitorPromptTracker {
         pending = false;
         visitorName = "";
         ticksRemaining = 0;
+        queue.clear();
     }
 
     public boolean isPending() {
@@ -75,12 +105,28 @@ public final class VisitorPromptTracker {
         return ticksRemaining;
     }
 
+    public int getQueuedCount() {
+        return queue.size();
+    }
+
     private Optional<String> consumeAction() {
         if (!pending) {
             return Optional.empty();
         }
-        String activeVisitor = visitorName;
-        clear();
-        return Optional.of(activeVisitor);
+        return finishActiveVisitor();
+    }
+
+    private Optional<String> finishActiveVisitor() {
+        String finished = this.visitorName;
+        if (!queue.isEmpty()) {
+            this.visitorName = queue.pollFirst();
+            this.pending = true;
+            this.ticksRemaining = PROMPT_DURATION_TICKS;
+        } else {
+            this.pending = false;
+            this.visitorName = "";
+            this.ticksRemaining = 0;
+        }
+        return Optional.of(finished);
     }
 }

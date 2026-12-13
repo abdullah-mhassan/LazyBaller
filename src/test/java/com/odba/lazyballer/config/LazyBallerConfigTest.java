@@ -17,12 +17,17 @@
 
 package com.odba.lazyballer.config;
 
+import com.odba.lazyballer.core.ad.AdDeliveryMode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -48,6 +53,43 @@ class LazyBallerConfigTest {
         assertTrue(config.enabled);
         assertTrue(config.checkForUpdates);
         assertTrue(config.notifyBetaUpdates);
+    }
+
+    @Test
+    void newConfigInstancePopulatesAllV020Defaults() {
+        LazyBallerConfig config = new LazyBallerConfig();
+
+        assertEquals(AdDeliveryMode.CHAT_PREFILL, config.adDeliveryMode);
+        assertEquals("500m", config.adBudget);
+        assertEquals("", config.adIgnOverride);
+        assertEquals("5m", config.adMin);
+        assertEquals("500m", config.adMax);
+        assertEquals("no skins/dyes", config.adRules);
+        assertEquals(15, config.adCooldownSeconds);
+
+        assertNotNull(config.adTemplates);
+        assertEquals(3, config.adTemplates.size());
+        assertEquals(3, config.adTemplates.stream().distinct().count());
+        assertTrue(config.adTemplates.stream().allMatch(t ->
+                t.contains("{budget}") && t.contains("{min}") && t.contains("{rules}")
+                        && (t.contains("/visit me") || t.contains("/visit {ign}"))));
+
+        assertTrue(config.visitorAlertSound);
+        assertNotNull(config.blacklistedPlayers);
+        assertTrue(config.blacklistedPlayers.isEmpty());
+        assertFalse(config.focusModeEnabled);
+
+        assertNotNull(config.quickReplies);
+        assertEquals(List.of("noskins", "nomani", "offer", "pass"), new ArrayList<>(config.quickReplies.keySet()));
+        assertTrue(config.quickReplies.values().stream().allMatch(v -> v != null && !v.isBlank()));
+    }
+
+    @Test
+    void adDeliveryModeProvidesDisplayNamesAndCycles() {
+        assertEquals("Chat Pre-fill", AdDeliveryMode.CHAT_PREFILL.displayName());
+        assertEquals("Clipboard", AdDeliveryMode.CLIPBOARD.displayName());
+        assertEquals(AdDeliveryMode.CLIPBOARD, AdDeliveryMode.CHAT_PREFILL.next());
+        assertEquals(AdDeliveryMode.CHAT_PREFILL, AdDeliveryMode.CLIPBOARD.next());
     }
 
     @Test
@@ -110,6 +152,131 @@ class LazyBallerConfigTest {
         LazyBallerConfig.save(loaded, configPath);
         LazyBallerConfig reloaded = LazyBallerConfig.load(configPath);
         assertFalse(reloaded.notifyBetaUpdates);
+    }
+
+    @Test
+    void loadsLegacy011JsonWithAllNewV020DefaultsPopulated() throws Exception {
+        Path configPath = tempDir.resolve("lazyballer.json");
+        Files.writeString(configPath, """
+                {
+                  "enabled": false,
+                  "checkForUpdates": false,
+                  "notifyBetaUpdates": true
+                }
+                """, StandardCharsets.UTF_8);
+
+        LazyBallerConfig loaded = LazyBallerConfig.load(configPath);
+        assertNotNull(loaded);
+        assertFalse(loaded.enabled);
+        assertFalse(loaded.checkForUpdates);
+        assertTrue(loaded.notifyBetaUpdates);
+
+        assertEquals(AdDeliveryMode.CHAT_PREFILL, loaded.adDeliveryMode);
+        assertEquals("500m", loaded.adBudget);
+        assertEquals("", loaded.adIgnOverride);
+        assertEquals("5m", loaded.adMin);
+        assertEquals("500m", loaded.adMax);
+        assertEquals("no skins/dyes", loaded.adRules);
+        assertEquals(15, loaded.adCooldownSeconds);
+        assertEquals(3, loaded.adTemplates.size());
+        assertTrue(loaded.visitorAlertSound);
+        assertTrue(loaded.blacklistedPlayers.isEmpty());
+        assertFalse(loaded.focusModeEnabled);
+        assertEquals(List.of("noskins", "nomani", "offer", "pass"), new ArrayList<>(loaded.quickReplies.keySet()));
+    }
+
+    @Test
+    void sanitizesCorruptedNullAndOutOfBoundsValuesOnLoad() throws Exception {
+        Path configPath = tempDir.resolve("lazyballer.json");
+        Files.writeString(configPath, """
+                {
+                  "adDeliveryMode": null,
+                  "adBudget": null,
+                  "adIgnOverride": null,
+                  "adMin": null,
+                  "adMax": null,
+                  "adRules": null,
+                  "adCooldownSeconds": -5,
+                  "adTemplates": null,
+                  "blacklistedPlayers": null,
+                  "quickReplies": null
+                }
+                """, StandardCharsets.UTF_8);
+
+        LazyBallerConfig loaded = LazyBallerConfig.load(configPath);
+        assertEquals(AdDeliveryMode.CHAT_PREFILL, loaded.adDeliveryMode);
+        assertEquals("500m", loaded.adBudget);
+        assertEquals("", loaded.adIgnOverride);
+        assertEquals("5m", loaded.adMin);
+        assertEquals("500m", loaded.adMax);
+        assertEquals("no skins/dyes", loaded.adRules);
+        assertEquals(0, loaded.adCooldownSeconds);
+        assertNotNull(loaded.adTemplates);
+        assertEquals(3, loaded.adTemplates.size());
+        assertNotNull(loaded.blacklistedPlayers);
+        assertTrue(loaded.blacklistedPlayers.isEmpty());
+        assertNotNull(loaded.quickReplies);
+        assertEquals(List.of("noskins", "nomani", "offer", "pass"), new ArrayList<>(loaded.quickReplies.keySet()));
+    }
+
+    @Test
+    void sanitizeClampsCooldownHighAndFiltersNullAndBlankEntries() {
+        LazyBallerConfig config = new LazyBallerConfig();
+        config.adCooldownSeconds = 999;
+        config.adTemplates = new ArrayList<>(java.util.Arrays.asList("Template A", null, "Template B"));
+        config.blacklistedPlayers = new ArrayList<>(java.util.Arrays.asList("PlayerOne", null, "   ", "", "PlayerTwo"));
+        Map<String, String> replies = new LinkedHashMap<>();
+        replies.put("ok", "hello");
+        replies.put(null, "ignored");
+        replies.put("dropMe", null);
+        config.quickReplies = replies;
+
+        config.sanitize();
+
+        assertEquals(300, config.adCooldownSeconds);
+        assertEquals(List.of("Template A", "Template B"), config.adTemplates);
+        assertEquals(List.of("PlayerOne", "PlayerTwo"), config.blacklistedPlayers);
+        assertEquals(Map.of("ok", "hello"), config.quickReplies);
+    }
+
+    @Test
+    void savesAndReloadsAllV020FieldsRoundTrip() {
+        Path configPath = tempDir.resolve("lazyballer.json");
+        LazyBallerConfig config = new LazyBallerConfig();
+        config.enabled = false;
+        config.checkForUpdates = false;
+        config.notifyBetaUpdates = false;
+        config.adDeliveryMode = AdDeliveryMode.CLIPBOARD;
+        config.adBudget = "1.2b";
+        config.adIgnOverride = "OdbaAlt";
+        config.adMin = "10m";
+        config.adMax = "1.2b";
+        config.adRules = "no skins/pet skins";
+        config.adCooldownSeconds = 45;
+        config.adTemplates = new ArrayList<>(List.of("Custom 1 {budget}", "Custom 2 /visit {ign}"));
+        config.visitorAlertSound = false;
+        config.blacklistedPlayers = new ArrayList<>(List.of("Scammer1", "LowOffer2"));
+        config.focusModeEnabled = true;
+        config.quickReplies = new LinkedHashMap<>(Map.of("hi", "Hello!", "bye", "Cya!"));
+
+        LazyBallerConfig.save(config, configPath);
+        LazyBallerConfig reloaded = LazyBallerConfig.load(configPath);
+
+        assertFalse(reloaded.enabled);
+        assertFalse(reloaded.checkForUpdates);
+        assertFalse(reloaded.notifyBetaUpdates);
+        assertEquals(AdDeliveryMode.CLIPBOARD, reloaded.adDeliveryMode);
+        assertEquals("1.2b", reloaded.adBudget);
+        assertEquals("OdbaAlt", reloaded.adIgnOverride);
+        assertEquals("10m", reloaded.adMin);
+        assertEquals("1.2b", reloaded.adMax);
+        assertEquals("no skins/pet skins", reloaded.adRules);
+        assertEquals(45, reloaded.adCooldownSeconds);
+        assertEquals(List.of("Custom 1 {budget}", "Custom 2 /visit {ign}"), reloaded.adTemplates);
+        assertFalse(reloaded.visitorAlertSound);
+        assertEquals(List.of("Scammer1", "LowOffer2"), reloaded.blacklistedPlayers);
+        assertTrue(reloaded.focusModeEnabled);
+        assertEquals(Map.of("hi", "Hello!", "bye", "Cya!"), reloaded.quickReplies);
     }
 
     @Test

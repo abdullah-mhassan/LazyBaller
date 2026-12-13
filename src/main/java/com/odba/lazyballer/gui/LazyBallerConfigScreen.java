@@ -105,6 +105,7 @@ public class LazyBallerConfigScreen extends Screen {
                 }).bounds(centerX - buttonWidth / 2, contentY + gap, buttonWidth, buttonHeight).build();
                 this.addRenderableWidget(this.declineKeyButton);
             }
+            case ADS_AND_CHAT -> {}
             case UPDATES -> {
                 this.updateCheckerButton = Button.builder(getUpdateCheckerText(), button -> {
                     cancelPendingKeyBinding();

@@ -20,6 +20,7 @@ package com.odba.lazyballer.gui;
 public enum ConfigTab {
     GENERAL("General"),
     VISITORS("Visitors"),
+    ADS_AND_CHAT("Ads & Chat"),
     UPDATES("Updates");
 
     private final String title;

@@ -37,7 +37,7 @@ public class LazyBallerConfig {
 
     public boolean enabled = true;
     public boolean checkForUpdates = true;
-    public boolean notifyBetaUpdates = false;
+    public boolean notifyBetaUpdates = true;
 
     private static LazyBallerConfig instance;
 

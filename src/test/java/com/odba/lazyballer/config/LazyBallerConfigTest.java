@@ -38,16 +38,16 @@ class LazyBallerConfigTest {
         assertNotNull(config);
         assertTrue(config.enabled);
         assertTrue(config.checkForUpdates);
-        assertFalse(config.notifyBetaUpdates);
+        assertTrue(config.notifyBetaUpdates);
         assertTrue(Files.exists(configPath));
     }
 
     @Test
-    void newConfigInstanceDefaultsUpdateCheckerOnAndBetaUpdatesOff() {
+    void newConfigInstanceDefaultsUpdateCheckerAndBetaUpdatesOn() {
         LazyBallerConfig config = new LazyBallerConfig();
         assertTrue(config.enabled);
         assertTrue(config.checkForUpdates);
-        assertFalse(config.notifyBetaUpdates);
+        assertTrue(config.notifyBetaUpdates);
     }
 
     @Test
@@ -67,14 +67,14 @@ class LazyBallerConfigTest {
         Path configPath = tempDir.resolve("lazyballer.json");
         LazyBallerConfig config = new LazyBallerConfig();
         config.checkForUpdates = false;
-        config.notifyBetaUpdates = true;
+        config.notifyBetaUpdates = false;
         LazyBallerConfig.save(config, configPath);
 
         LazyBallerConfig reloaded = LazyBallerConfig.load(configPath);
         assertNotNull(reloaded);
         assertTrue(reloaded.enabled);
         assertFalse(reloaded.checkForUpdates);
-        assertTrue(reloaded.notifyBetaUpdates);
+        assertFalse(reloaded.notifyBetaUpdates);
     }
 
     @Test
@@ -83,14 +83,33 @@ class LazyBallerConfigTest {
         LazyBallerConfig config = new LazyBallerConfig();
         config.enabled = false;
         config.checkForUpdates = true;
-        config.notifyBetaUpdates = true;
+        config.notifyBetaUpdates = false;
         LazyBallerConfig.save(config, configPath);
 
         LazyBallerConfig reloaded = LazyBallerConfig.load(configPath);
         assertNotNull(reloaded);
         assertFalse(reloaded.enabled);
         assertTrue(reloaded.checkForUpdates);
-        assertTrue(reloaded.notifyBetaUpdates);
+        assertFalse(reloaded.notifyBetaUpdates);
+    }
+
+    @Test
+    void preservesExplicitBetaUpdatesFalseOnLoadAndReload() throws Exception {
+        Path configPath = tempDir.resolve("lazyballer.json");
+        Files.writeString(configPath, """
+                {
+                  "enabled": true,
+                  "checkForUpdates": true,
+                  "notifyBetaUpdates": false
+                }
+                """, StandardCharsets.UTF_8);
+
+        LazyBallerConfig loaded = LazyBallerConfig.load(configPath);
+        assertFalse(loaded.notifyBetaUpdates);
+
+        LazyBallerConfig.save(loaded, configPath);
+        LazyBallerConfig reloaded = LazyBallerConfig.load(configPath);
+        assertFalse(reloaded.notifyBetaUpdates);
     }
 
     @Test
@@ -115,7 +134,7 @@ class LazyBallerConfigTest {
         assertNotNull(config);
         assertTrue(config.enabled);
         assertTrue(config.checkForUpdates);
-        assertFalse(config.notifyBetaUpdates);
+        assertTrue(config.notifyBetaUpdates);
     }
 
     @Test
@@ -127,7 +146,7 @@ class LazyBallerConfigTest {
         assertNotNull(config);
         assertTrue(config.enabled);
         assertTrue(config.checkForUpdates);
-        assertFalse(config.notifyBetaUpdates);
+        assertTrue(config.notifyBetaUpdates);
     }
 
     @Test
@@ -139,7 +158,7 @@ class LazyBallerConfigTest {
         assertNotNull(config);
         assertTrue(config.enabled);
         assertTrue(config.checkForUpdates);
-        assertFalse(config.notifyBetaUpdates);
+        assertTrue(config.notifyBetaUpdates);
     }
 
     @Test
@@ -151,7 +170,7 @@ class LazyBallerConfigTest {
         assertNotNull(config);
         assertTrue(config.enabled);
         assertTrue(config.checkForUpdates);
-        assertFalse(config.notifyBetaUpdates);
+        assertTrue(config.notifyBetaUpdates);
     }
 
     @Test
@@ -167,7 +186,7 @@ class LazyBallerConfigTest {
         assertNotNull(config);
         assertFalse(config.enabled);
         assertTrue(config.checkForUpdates);
-        assertFalse(config.notifyBetaUpdates);
+        assertTrue(config.notifyBetaUpdates);
     }
 
     @Test
@@ -186,7 +205,7 @@ class LazyBallerConfigTest {
         assertNotNull(config);
         assertFalse(config.enabled);
         assertTrue(config.checkForUpdates);
-        assertFalse(config.notifyBetaUpdates);
+        assertTrue(config.notifyBetaUpdates);
     }
 
     @Test
@@ -204,7 +223,7 @@ class LazyBallerConfigTest {
         assertNotNull(config);
         assertTrue(config.enabled);
         assertTrue(config.checkForUpdates);
-        assertFalse(config.notifyBetaUpdates);
+        assertTrue(config.notifyBetaUpdates);
     }
 
     @Test
@@ -213,7 +232,7 @@ class LazyBallerConfigTest {
         assertNotNull(loaded);
         assertTrue(loaded.enabled);
         assertTrue(loaded.checkForUpdates);
-        assertFalse(loaded.notifyBetaUpdates);
+        assertTrue(loaded.notifyBetaUpdates);
 
         assertDoesNotThrow(() -> LazyBallerConfig.save(new LazyBallerConfig(), null));
 
@@ -223,7 +242,7 @@ class LazyBallerConfigTest {
         LazyBallerConfig reloaded = LazyBallerConfig.load(configPath);
         assertTrue(reloaded.enabled);
         assertTrue(reloaded.checkForUpdates);
-        assertFalse(reloaded.notifyBetaUpdates);
+        assertTrue(reloaded.notifyBetaUpdates);
     }
 
     @Test
@@ -240,6 +259,6 @@ class LazyBallerConfigTest {
         assertNotNull(loaded);
         assertTrue(loaded.enabled);
         assertTrue(loaded.checkForUpdates);
-        assertFalse(loaded.notifyBetaUpdates);
+        assertTrue(loaded.notifyBetaUpdates);
     }
 }

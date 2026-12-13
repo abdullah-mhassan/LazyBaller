@@ -37,7 +37,6 @@ import com.odba.lazyballer.gui.LazyBallerConfigScreen;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
-import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
@@ -114,7 +113,6 @@ public class LazyBallerClient implements ClientModInitializer {
 
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
             dispatcher.register(ClientCommands.literal("lazyballer")
-                    .requires(FabricClientCommandSource::attended)
                     .executes(context -> {
                         // Schedule the GUI to open on the next tick
                         // This prevents the chat screen's closing action from immediately closing our
@@ -258,6 +256,9 @@ public class LazyBallerClient implements ClientModInitializer {
         });
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            if (client.player == null) {
+                pendingChatPrefill = null;
+            }
             if (shouldOpenConfig && client.gui != null) {
                 shouldOpenConfig = false;
                 client.gui.setScreen(new LazyBallerConfigScreen(null));
@@ -529,7 +530,7 @@ public class LazyBallerClient implements ClientModInitializer {
             message.append(Component.literal("[" + key + "]")
                     .withStyle(Style.EMPTY
                             .withColor(ChatFormatting.AQUA)
-                            .withClickEvent(new ClickEvent.RunCommand("/lazyballer reply " + key))
+                            .withClickEvent(new ClickEvent.SuggestCommand(preview))
                             .withHoverEvent(new HoverEvent.ShowText(Component.literal(preview)))));
         }
         client.player.sendSystemMessage(message);

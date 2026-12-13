@@ -32,6 +32,14 @@ public final class CounterOfferParser {
             "(?<![A-Za-z0-9_.])(\\d{1,3}(?:,\\d{3})+|\\d+(?:\\.\\d+)?)(?:\\s*([kKmMbBtT])(?![A-Za-z0-9_])|\\s+coins?\\b)",
             Pattern.CASE_INSENSITIVE
     );
+    private static final Pattern CHANNEL_PREFIX_PATTERN = Pattern.compile(
+            "^(?:From\\s+|(?:Party|Guild|Co-op|Officer)\\s*>\\s*)+",
+            Pattern.CASE_INSENSITIVE
+    );
+    private static final Pattern BRACKET_TAG_PATTERN = Pattern.compile("\\[[^\\]]*\\]");
+    private static final Pattern IGN_TOKEN_PATTERN = Pattern.compile(
+            "(?<![A-Za-z0-9_])([A-Za-z0-9_]{1,16})(?![A-Za-z0-9_])"
+    );
 
     public record CounterOfferResult(
             long askedCoins,
@@ -52,20 +60,48 @@ public final class CounterOfferParser {
     }
 
     public static OptionalLong extractPriceFromChat(String rawMessage) {
+        return extractPriceFromChat(rawMessage, null, null);
+    }
+
+    public static OptionalLong extractPriceFromChat(
+            String rawMessage,
+            String localPlayerName,
+            String expectedCounterparty
+    ) {
         if (rawMessage == null) {
             return OptionalLong.empty();
         }
 
         String cleaned = VisitorMessageParser.stripFormatting(rawMessage).trim();
-        if (cleaned.isEmpty()
-                || cleaned.startsWith("[LazyBaller]")
-                || cleaned.startsWith("[SkyBlock]")
-                || cleaned.startsWith("Trade completed")) {
+        if (cleaned.isEmpty() || isRejectedSystemOrOutgoingPrefix(cleaned)) {
             return OptionalLong.empty();
         }
 
         int colonIndex = cleaned.indexOf(':');
-        String chatBody = colonIndex >= 0 ? cleaned.substring(colonIndex + 1).trim() : cleaned;
+        String chatBody;
+        if (colonIndex >= 0) {
+            String header = cleaned.substring(0, colonIndex).trim();
+            if (header.toLowerCase(Locale.ROOT).startsWith("to ")) {
+                return OptionalLong.empty();
+            }
+            String sender = parseSenderIgn(header);
+            if (localPlayerName != null
+                    && !localPlayerName.isBlank()
+                    && sender != null
+                    && sender.equalsIgnoreCase(localPlayerName.trim())) {
+                return OptionalLong.empty();
+            }
+            if (expectedCounterparty != null
+                    && !expectedCounterparty.isBlank()
+                    && sender != null
+                    && !sender.equalsIgnoreCase(expectedCounterparty.trim())) {
+                return OptionalLong.empty();
+            }
+            chatBody = cleaned.substring(colonIndex + 1).trim();
+        } else {
+            chatBody = cleaned;
+        }
+
         if (chatBody.isEmpty()) {
             return OptionalLong.empty();
         }
@@ -82,6 +118,32 @@ public final class CounterOfferParser {
             }
         }
         return lastValid;
+    }
+
+    private static boolean isRejectedSystemOrOutgoingPrefix(String cleaned) {
+        String lower = cleaned.toLowerCase(Locale.ROOT);
+        return lower.startsWith("[lazyballer]")
+                || lower.startsWith("[skyblock]")
+                || lower.startsWith("[auction]")
+                || lower.startsWith("[bazaar]")
+                || lower.startsWith("[npc]")
+                || lower.startsWith("trade completed")
+                || lower.startsWith("to ")
+                || lower.startsWith("you ");
+    }
+
+    private static String parseSenderIgn(String header) {
+        if (header == null || header.isBlank()) {
+            return null;
+        }
+        String withoutChannel = CHANNEL_PREFIX_PATTERN.matcher(header).replaceFirst(" ");
+        String withoutTags = BRACKET_TAG_PATTERN.matcher(withoutChannel).replaceAll(" ");
+        Matcher matcher = IGN_TOKEN_PATTERN.matcher(withoutTags);
+        String lastToken = null;
+        while (matcher.find()) {
+            lastToken = matcher.group(1);
+        }
+        return lastToken;
     }
 
     public static Optional<CounterOfferResult> evaluate(long askedCoins, long estimatedValue) {

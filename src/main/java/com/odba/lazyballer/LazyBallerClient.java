@@ -37,6 +37,7 @@ import com.odba.lazyballer.core.market.TradeCompletionParser;
 import com.odba.lazyballer.core.trade.CoinFormat;
 import com.odba.lazyballer.core.trade.SkyBlockItemData;
 import com.odba.lazyballer.core.trade.TradeItemSnapshot;
+import com.odba.lazyballer.core.trade.TradeMenuSnapshot;
 import com.odba.lazyballer.core.update.ModrinthUpdateClient;
 import com.odba.lazyballer.core.update.UpdateInfo;
 import com.odba.lazyballer.core.update.UpdateSessionTracker;
@@ -242,6 +243,11 @@ public class LazyBallerClient implements ClientModInitializer {
                                 showProfitLedger();
                                 return Command.SINGLE_SUCCESS;
                             })
+                            .then(ClientCommands.literal("show")
+                                    .executes(context -> {
+                                        showProfitLedger();
+                                        return Command.SINGLE_SUCCESS;
+                                    }))
                             .then(ClientCommands.literal("clear")
                                     .executes(context -> {
                                         clearProfitLedger();
@@ -372,15 +378,20 @@ public class LazyBallerClient implements ClientModInitializer {
             }
 
             if (config.counterOfferCalcEnabled) {
-                OptionalLong askedCoins = CounterOfferParser.extractPriceFromChat(rawMessage);
+                long now = System.currentTimeMillis();
+                Minecraft client = Minecraft.getInstance();
+                String localIgn = client != null && client.getUser() != null ? client.getUser().getName() : null;
+                String recentCounterparty = TradeScreenController.getRecentTradeSnapshot(now, 120_000L)
+                        .map(TradeMenuSnapshot::counterpartyName)
+                        .orElse(null);
+                OptionalLong askedCoins = CounterOfferParser.extractPriceFromChat(
+                        rawMessage, localIgn, recentCounterparty);
                 if (askedCoins.isPresent()) {
-                    long now = System.currentTimeMillis();
                     TradeScreenController.getRecentTradeValuation(now, 120_000L)
                             .filter(valuation -> valuation.totalItemValue() > 0L)
                             .flatMap(valuation -> CounterOfferParser.evaluate(
                                     askedCoins.getAsLong(), valuation.totalItemValue()))
                             .ifPresent(result -> {
-                                Minecraft client = Minecraft.getInstance();
                                 if (client != null && client.player != null) {
                                     client.player.sendSystemMessage(prefix()
                                             .append(Component.literal(result.summary())

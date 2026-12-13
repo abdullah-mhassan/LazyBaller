@@ -33,9 +33,9 @@ public record MarketSnapshot(
 ) {
 
     public MarketSnapshot {
-        lowestBins = copyMap(lowestBins);
-        auctionAverages = copyMap(auctionAverages);
-        bazaarPrices = copyMap(bazaarPrices);
+        lowestBins = normalizeMap(lowestBins);
+        auctionAverages = normalizeMap(auctionAverages);
+        bazaarPrices = normalizeMap(bazaarPrices);
         fetchedAtMillis = Math.max(0L, fetchedAtMillis);
         sourceSummary = sourceSummary == null ? "" : sourceSummary;
     }
@@ -63,43 +63,25 @@ public record MarketSnapshot(
         return Optional.ofNullable(lookupNormalized(bazaarPrices, id));
     }
 
-    private static <V> Map<String, V> copyMap(Map<String, V> map) {
+    private static <V> Map<String, V> normalizeMap(Map<String, V> map) {
         if (map == null || map.isEmpty()) {
             return Map.of();
         }
-        boolean hasNull = false;
+        Map<String, V> normalized = new LinkedHashMap<>(map.size());
         for (Map.Entry<String, V> entry : map.entrySet()) {
-            if (entry.getKey() == null || entry.getValue() == null) {
-                hasNull = true;
-                break;
+            String key = entry.getKey();
+            V value = entry.getValue();
+            if (key != null && !key.isBlank() && value != null) {
+                normalized.put(key.trim().toUpperCase(Locale.ROOT), value);
             }
         }
-        if (!hasNull) {
-            return Map.copyOf(map);
-        }
-        Map<String, V> cleaned = new LinkedHashMap<>();
-        for (Map.Entry<String, V> entry : map.entrySet()) {
-            if (entry.getKey() != null && entry.getValue() != null) {
-                cleaned.put(entry.getKey(), entry.getValue());
-            }
-        }
-        return Map.copyOf(cleaned);
+        return normalized.isEmpty() ? Map.of() : Map.copyOf(normalized);
     }
 
     private static <V> V lookupNormalized(Map<String, V> map, String id) {
         if (id == null || id.isBlank() || map.isEmpty()) {
             return null;
         }
-        String normalized = id.trim().toUpperCase(Locale.ROOT);
-        V exact = map.get(normalized);
-        if (exact != null) {
-            return exact;
-        }
-        for (Map.Entry<String, V> entry : map.entrySet()) {
-            if (entry.getKey().trim().equalsIgnoreCase(normalized)) {
-                return entry.getValue();
-            }
-        }
-        return null;
+        return map.get(id.trim().toUpperCase(Locale.ROOT));
     }
 }

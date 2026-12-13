@@ -124,6 +124,7 @@ class MarketCacheStoreTest {
         assertFalse(MarketCacheStore.isFresh(populated, 0L, 10_000L));
         assertFalse(MarketCacheStore.isFresh(populated, -100L, 10_000L));
         assertFalse(MarketCacheStore.isFresh(empty, 5_000L, 10_000L));
+        assertFalse(MarketCacheStore.isFresh(populated.asStale(), 5_000L, 10_000L));
         assertFalse(MarketCacheStore.isFresh(null, 5_000L, 10_000L));
     }
 }

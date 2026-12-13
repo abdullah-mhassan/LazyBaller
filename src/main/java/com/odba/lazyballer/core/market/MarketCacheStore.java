@@ -36,6 +36,7 @@ public final class MarketCacheStore {
 
     public static boolean isFresh(MarketSnapshot snapshot, long ttlMillis, long nowMillis) {
         return snapshot != null
+                && !snapshot.stale()
                 && !snapshot.isEmpty()
                 && ttlMillis > 0
                 && (nowMillis - snapshot.fetchedAtMillis()) < ttlMillis

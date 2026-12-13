@@ -69,6 +69,54 @@ class CounterOfferParserTest {
     }
 
     @Test
+    void filtersOutgoingSelfSystemAndUnrelatedMessagesWhenContextProvided() {
+        assertEquals(
+                OptionalLong.empty(),
+                CounterOfferParser.extractPriceFromChat("To Seller: 85m", "Me", "Seller")
+        );
+        assertEquals(
+                OptionalLong.empty(),
+                CounterOfferParser.extractPriceFromChat("to [MVP+] Seller: 85m", "Me", "Seller")
+        );
+        assertEquals(
+                OptionalLong.empty(),
+                CounterOfferParser.extractPriceFromChat("[MVP+] Me: I can do 85M for that", "Me", "Seller")
+        );
+        assertEquals(
+                OptionalLong.empty(),
+                CounterOfferParser.extractPriceFromChat("[Auction] Seller bought Hyperion for 1.5b!", "Me", "Seller")
+        );
+        assertEquals(
+                OptionalLong.empty(),
+                CounterOfferParser.extractPriceFromChat("[Bazaar] Bought 64x Recombobulator for 500m!", "Me", "Seller")
+        );
+        assertEquals(
+                OptionalLong.empty(),
+                CounterOfferParser.extractPriceFromChat("[NPC] Jacob: 10m", "Me", "Seller")
+        );
+        assertEquals(
+                OptionalLong.empty(),
+                CounterOfferParser.extractPriceFromChat("You offered 85m coins", "Me", "Seller")
+        );
+        assertEquals(
+                OptionalLong.empty(),
+                CounterOfferParser.extractPriceFromChat("[VIP] RandomGuy: buying 500m", "Me", "Seller")
+        );
+        assertEquals(
+                OptionalLong.empty(),
+                CounterOfferParser.extractPriceFromChat("Guild > [MVP+] RandomGuy [GM]: 500m", "Me", "Seller")
+        );
+        assertEquals(
+                OptionalLong.of(95_000_000L),
+                CounterOfferParser.extractPriceFromChat("From [MVP+] Seller: can you do 95m?", "Me", "Seller")
+        );
+        assertEquals(
+                OptionalLong.of(92_000_000L),
+                CounterOfferParser.extractPriceFromChat("Guild > [MVP+] Seller [GM]: 92m", "Me", "seller")
+        );
+    }
+
+    @Test
     void evaluatesProfitableAndUnprofitableCounterOffersAfterAhTax() {
         assertEquals(Optional.empty(), CounterOfferParser.evaluate(0L, 100_000_000L));
         assertEquals(Optional.empty(), CounterOfferParser.evaluate(80_000_000L, 0L));

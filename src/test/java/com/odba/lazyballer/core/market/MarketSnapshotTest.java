@@ -133,4 +133,26 @@ class MarketSnapshotTest {
         assertEquals(1234L, empty.fetchedAtMillis());
         assertEquals("test", empty.sourceSummary());
     }
+
+    @Test
+    void normalizesMapKeysToTrimmedUppercaseAtConstruction() {
+        MarketSnapshot snapshot = new MarketSnapshot(
+                Map.of("  hyperion ", 1_500_000_000.0),
+                Map.of("  giant_sword\t", new AuctionAverage(100_000_000.0, 5.0)),
+                Map.of(" recombobulator_3000 ", new BazaarPrice(8_000_000.0, 7_800_000.0, 100L, 100L)),
+                1000L,
+                false,
+                "test"
+        );
+
+        assertTrue(snapshot.lowestBins().containsKey("HYPERION"));
+        assertTrue(snapshot.auctionAverages().containsKey("GIANT_SWORD"));
+        assertTrue(snapshot.bazaarPrices().containsKey("RECOMBOBULATOR_3000"));
+        assertEquals(OptionalDouble.of(1_500_000_000.0), snapshot.findLowestBin("hyperion"));
+        assertEquals(Optional.of(new AuctionAverage(100_000_000.0, 5.0)), snapshot.findAuctionAverage("GIANT_SWORD"));
+        assertEquals(
+                Optional.of(new BazaarPrice(8_000_000.0, 7_800_000.0, 100L, 100L)),
+                snapshot.findBazaarPrice("Recombobulator_3000")
+        );
+    }
 }

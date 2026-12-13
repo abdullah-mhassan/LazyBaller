@@ -34,6 +34,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.BiFunction;
+import java.util.function.ToIntFunction;
 
 public final class TradeOverlayRenderer {
 
@@ -381,8 +383,13 @@ public final class TradeOverlayRenderer {
                                 break;
                             }
                             LowballCalculator.OfferTier tier = valuation.offers().get(i);
-                            String rawLabel = "-" + tier.marginPercent() + "% " + tier.formattedOffer();
-                            String fittedLabel = font.plainSubstrByWidth(rawLabel, Math.max(4, chipWidth - 4));
+                            int maxTextWidth = Math.max(4, chipWidth - 4);
+                            String fittedLabel = selectOfferChipLabel(
+                                    tier,
+                                    maxTextWidth,
+                                    font::width,
+                                    font::plainSubstrByWidth
+                            );
                             int labelWidth = font.width(fittedLabel);
                             int textRelX = chipX + Math.max(2, (chipWidth - labelWidth) / 2);
                             int textRelY = chipStartY + Math.max(1, (CHIP_HEIGHT - font.lineHeight + 1) / 2);
@@ -593,5 +600,26 @@ public final class TradeOverlayRenderer {
             return font.plainSubstrByWidth(text, maxWidth);
         }
         return font.plainSubstrByWidth(text, maxWidth - ellipsisWidth) + ellipsis;
+    }
+
+    static String selectOfferChipLabel(
+            LowballCalculator.OfferTier tier,
+            int maxTextWidth,
+            ToIntFunction<String> widthMeasurer,
+            BiFunction<String, Integer, String> truncator
+    ) {
+        String full = "-" + tier.marginPercent() + "% " + tier.formattedOffer();
+        if (widthMeasurer.applyAsInt(full) <= maxTextWidth) {
+            return full;
+        }
+        String compact = "-" + tier.marginPercent() + "%" + tier.formattedOffer();
+        if (widthMeasurer.applyAsInt(compact) <= maxTextWidth) {
+            return compact;
+        }
+        String offerOnly = tier.formattedOffer();
+        if (widthMeasurer.applyAsInt(offerOnly) <= maxTextWidth) {
+            return offerOnly;
+        }
+        return truncator.apply(offerOnly, maxTextWidth);
     }
 }

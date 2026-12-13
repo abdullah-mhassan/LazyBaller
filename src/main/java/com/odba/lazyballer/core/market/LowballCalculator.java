@@ -31,6 +31,7 @@ import com.odba.lazyballer.core.trade.TradeMenuSnapshot;
 
 import java.io.StringReader;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -187,6 +188,17 @@ public final class LowballCalculator {
                     rawUpgradeCost += bazaarOrLbin(snapshot, MASTER_STAR_IDS.get(i));
                 }
             }
+            if (!item.abilityScrolls().isEmpty()) {
+                Set<String> uniqueScrolls = new LinkedHashSet<>();
+                for (String scroll : item.abilityScrolls()) {
+                    if (scroll != null && !scroll.isBlank()) {
+                        uniqueScrolls.add(scroll.trim().toUpperCase(Locale.ROOT));
+                    }
+                }
+                for (String scrollId : uniqueScrolls) {
+                    rawUpgradeCost += resolveScrollPrice(snapshot, scrollId);
+                }
+            }
             upgradeValue = Math.round(rawUpgradeCost * UPGRADE_RESALE_MULTIPLIER);
         }
 
@@ -310,6 +322,22 @@ public final class LowballCalculator {
             return lbin.getAsDouble();
         }
         return 0.0;
+    }
+
+    private static double resolveScrollPrice(MarketSnapshot snapshot, String id) {
+        if (id.endsWith("_SCROLL")) {
+            double price = bazaarOrLbin(snapshot, id);
+            if (price > 0.0) {
+                return price;
+            }
+            String stripped = id.substring(0, id.length() - "_SCROLL".length());
+            return stripped.isEmpty() ? 0.0 : bazaarOrLbin(snapshot, stripped);
+        }
+        double withSuffix = bazaarOrLbin(snapshot, id + "_SCROLL");
+        if (withSuffix > 0.0) {
+            return withSuffix;
+        }
+        return bazaarOrLbin(snapshot, id);
     }
 
     private static List<Integer> normalizeMargins(List<Integer> marginPercents) {

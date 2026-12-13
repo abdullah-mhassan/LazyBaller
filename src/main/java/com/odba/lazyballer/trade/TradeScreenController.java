@@ -97,6 +97,33 @@ public final class TradeScreenController {
         return Optional.of(snapshot);
     }
 
+    static boolean hasManipulationRisk(LowballCalculator.TradeValuation valuation) {
+        if (valuation == null) {
+            return false;
+        }
+        for (LowballCalculator.ItemValuation itemVal : valuation.items()) {
+            if (itemVal.risk() != null && (itemVal.risk().isRisky() || !itemVal.risk().flags().isEmpty())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static boolean shouldRenderOverlay(
+            boolean tradeSummaryOverlayEnabled,
+            TradeSummaryFormatter.TradeOverlayModel model,
+            boolean marketPricesEnabled,
+            boolean manipulationDetectorEnabled,
+            LowballCalculator.TradeValuation valuation
+    ) {
+        if (model == null) {
+            return false;
+        }
+        return tradeSummaryOverlayEnabled
+                || model.hasUrgentWarning()
+                || (marketPricesEnabled && manipulationDetectorEnabled && hasManipulationRisk(valuation));
+    }
+
     public static void register() {
         if (registered) {
             return;
@@ -235,10 +262,15 @@ public final class TradeScreenController {
                     latestOverlayModel = model;
                 }
 
-                if (model != null && (renderConfig.tradeSummaryOverlayEnabled || model.hasUrgentWarning())) {
-                    LowballCalculator.TradeValuation valuation = renderConfig.marketPricesEnabled
-                            ? latestValuation
-                            : null;
+                LowballCalculator.TradeValuation valuation = renderConfig.marketPricesEnabled
+                        ? latestValuation
+                        : null;
+                if (shouldRenderOverlay(
+                        renderConfig.tradeSummaryOverlayEnabled,
+                        model,
+                        renderConfig.marketPricesEnabled,
+                        renderConfig.manipulationDetectorEnabled,
+                        valuation)) {
                     activeOfferChips = TradeOverlayRenderer.render(
                             graphics,
                             client.font,

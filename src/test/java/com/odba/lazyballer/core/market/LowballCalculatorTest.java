@@ -103,6 +103,47 @@ class LowballCalculatorTest {
     }
 
     @Test
+    void estimatesWitherScrollsOnBladeAtSeventyPercentAndDeduplicates() {
+        MarketSnapshot snapshot = new MarketSnapshot(
+                Map.of(
+                        "HYPERION", 1_000_000_000.0,
+                        "SHADOW_WARP_SCROLL", 100_000_000.0,
+                        "FALLBACK_ITEM", 10_000_000.0
+                ),
+                Map.of(),
+                Map.of(
+                        "IMPLOSION_SCROLL", new BazaarPrice(210_000_000.0, 200_000_000.0, 50L, 50L),
+                        "WITHER_SHIELD_SCROLL", new BazaarPrice(155_000_000.0, 150_000_000.0, 50L, 50L)
+                ),
+                1_000L,
+                false,
+                "test"
+        );
+
+        SkyBlockItemData scrolledHype = SkyBlockItemData.builder()
+                .displayName("§6Heroic Hyperion")
+                .skyblockId("HYPERION")
+                .abilityScrolls(List.of("implosion", "IMPLOSION", "WITHER_SHIELD_SCROLL", "SHADOW_WARP", "   "))
+                .build();
+
+        // 200M (Bazaar IMPLOSION_SCROLL) + 150M (Bazaar WITHER_SHIELD_SCROLL) + 100M (LBIN SHADOW_WARP_SCROLL) = 450M
+        // 450M * 0.70 = 315M
+        ItemValuation valuation = LowballCalculator.estimateItemValue(scrolledHype, snapshot);
+        assertEquals(1_000_000_000L, valuation.baseValue());
+        assertEquals(315_000_000L, valuation.upgradeValue());
+        assertEquals(1_315_000_000L, valuation.totalValue());
+
+        // Fallback resolution: *_SCROLL -> stripped ID when *_SCROLL is missing
+        SkyBlockItemData fallbackScroll = SkyBlockItemData.builder()
+                .displayName("§6Heroic Hyperion")
+                .skyblockId("HYPERION")
+                .abilityScrolls(List.of("FALLBACK_ITEM_SCROLL"))
+                .build();
+        ItemValuation fallbackVal = LowballCalculator.estimateItemValue(fallbackScroll, snapshot);
+        assertEquals(7_000_000L, fallbackVal.upgradeValue());
+    }
+
+    @Test
     void resolvesPetKeyWithRarityAndDefaultsMissingTierToLegendary() {
         MarketSnapshot snapshot = new MarketSnapshot(
                 Map.of(

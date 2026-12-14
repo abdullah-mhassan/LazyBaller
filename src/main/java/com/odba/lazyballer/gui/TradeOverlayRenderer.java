@@ -411,11 +411,14 @@ public final class TradeOverlayRenderer {
                         }
                     }
                 }
-            } else if (valuation.dataStale() && !model.otherItems().isEmpty()) {
+            } else if (!model.otherItems().isEmpty()) {
                 if (cursorY + font.lineHeight <= maxContentBottomY) {
-                    String offlineText = truncateToWidth(font, "Market: Offline / Unpriced", innerWidth);
+                    String hint = valuation.dataStale()
+                            ? "Market: Offline / Loading..."
+                            : "Market: No AH price found";
+                    String hintText = truncateToWidth(font, hint, innerWidth);
                     lines.add(new TextLine(
-                            Component.literal(offlineText).getVisualOrderText(),
+                            Component.literal(hintText).getVisualOrderText(),
                             PADDING,
                             cursorY,
                             COLOR_MUTED

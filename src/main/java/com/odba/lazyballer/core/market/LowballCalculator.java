@@ -38,12 +38,15 @@ import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public final class LowballCalculator {
 
     public static final double UPGRADE_RESALE_MULTIPLIER = 0.70;
 
     private static final List<Integer> DEFAULT_MARGIN_PERCENTS = List.of(10, 15, 20);
+    private static final Pattern PET_LEVEL_PATTERN = Pattern.compile("^\\[Lvl\\s+(\\d+)\\]", Pattern.CASE_INSENSITIVE);
     private static final List<String> MASTER_STAR_IDS = List.of(
             "FIRST_MASTER_STAR",
             "SECOND_MASTER_STAR",
@@ -142,29 +145,40 @@ public final class LowballCalculator {
             return new ItemValuation(displayName, count, 0L, 0L, 0L, PriceSource.UNKNOWN, cleanRisk());
         }
 
-        String lookupKey = resolveLookupKey(item);
+        List<String> lookupKeys = resolveLookupKeys(item);
         long baseValue = 0L;
         PriceSource source = PriceSource.UNKNOWN;
         ManipulationAssessment risk = cleanRisk();
 
-        Optional<BazaarPrice> bazaar = snapshot.findBazaarPrice(lookupKey);
-        if (bazaar.isPresent() && bazaar.get().sellPrice() > 0.0) {
-            baseValue = Math.round(bazaar.get().sellPrice() * count);
-            source = PriceSource.BAZAAR;
-        } else {
-            OptionalDouble lbin = snapshot.findLowestBin(lookupKey);
-            if (lbin.isPresent() && lbin.getAsDouble() > 0.0) {
-                double lbinPrice = lbin.getAsDouble();
-                baseValue = Math.round(lbinPrice * count);
-                source = PriceSource.LOWEST_BIN;
-                risk = ManipulationDetector.assess(lbinPrice, snapshot.findAuctionAverage(lookupKey).orElse(null));
-            } else {
+        for (String lookupKey : lookupKeys) {
+            Optional<BazaarPrice> bazaar = snapshot.findBazaarPrice(lookupKey);
+            if (bazaar.isPresent() && bazaar.get().sellPrice() > 0.0) {
+                baseValue = Math.round(bazaar.get().sellPrice() * count);
+                source = PriceSource.BAZAAR;
+                break;
+            }
+        }
+        if (source == PriceSource.UNKNOWN) {
+            for (String lookupKey : lookupKeys) {
+                OptionalDouble lbin = snapshot.findLowestBin(lookupKey);
+                if (lbin.isPresent() && lbin.getAsDouble() > 0.0) {
+                    double lbinPrice = lbin.getAsDouble();
+                    baseValue = Math.round(lbinPrice * count);
+                    source = PriceSource.LOWEST_BIN;
+                    risk = ManipulationDetector.assess(lbinPrice, snapshot.findAuctionAverage(lookupKey).orElse(null));
+                    break;
+                }
+            }
+        }
+        if (source == PriceSource.UNKNOWN) {
+            for (String lookupKey : lookupKeys) {
                 Optional<AuctionAverage> avg = snapshot.findAuctionAverage(lookupKey);
                 if (avg.isPresent() && avg.get().averagePrice() > 0.0) {
                     double avgPrice = avg.get().averagePrice();
                     baseValue = Math.round(avgPrice * count);
                     source = PriceSource.LOWEST_BIN;
                     risk = ManipulationDetector.assess(avgPrice, avg.get());
+                    break;
                 }
             }
         }
@@ -256,45 +270,86 @@ public final class LowballCalculator {
         return "Item";
     }
 
-    private static String resolveLookupKey(SkyBlockItemData item) {
+    private static List<String> resolveLookupKeys(SkyBlockItemData item) {
         String skyblockId = item.skyblockId().trim();
         String petInfoJson = item.petInfoJson();
         boolean isPet = "PET".equalsIgnoreCase(skyblockId)
                 || (petInfoJson != null && !petInfoJson.isBlank());
         if (isPet && petInfoJson != null && !petInfoJson.isBlank()) {
-            String petKey = parsePetKey(petInfoJson);
-            if (petKey != null) {
-                return petKey;
+            List<String> petKeys = parsePetKeys(petInfoJson, item.displayName());
+            if (!petKeys.isEmpty()) {
+                return petKeys;
             }
         }
-        return skyblockId.toUpperCase(Locale.ROOT);
+        if (skyblockId.isEmpty()) {
+            return List.of();
+        }
+        return List.of(skyblockId.toUpperCase(Locale.ROOT));
     }
 
-    private static String parsePetKey(String petInfoJson) {
+    private static List<String> parsePetKeys(String petInfoJson, String displayName) {
         try (JsonReader reader = new JsonReader(new StringReader(petInfoJson))) {
             reader.setStrictness(Strictness.LENIENT);
             JsonElement element = JsonParser.parseReader(reader);
             if (element == null || !element.isJsonObject()) {
-                return null;
+                return List.of();
             }
             JsonObject obj = element.getAsJsonObject();
             JsonElement typeEl = obj.get("type");
             if (typeEl == null || !typeEl.isJsonPrimitive()) {
-                return null;
+                return List.of();
             }
             String type = typeEl.getAsString().trim().toUpperCase(Locale.ROOT);
             if (type.isEmpty()) {
-                return null;
+                return List.of();
             }
-            String tier = null;
+            String rawTier = null;
             JsonElement tierEl = obj.get("tier");
             if (tierEl != null && tierEl.isJsonPrimitive()) {
-                tier = tierEl.getAsString();
+                rawTier = tierEl.getAsString();
             }
-            return type + ";" + rarityOrdinal(tier);
+            String tier = normalizePetTier(rawTier);
+            int level = extractPetLevel(displayName);
+            List<String> candidates = new ArrayList<>(4);
+            if (level >= 180) {
+                candidates.add("LVL_200_" + tier + "_" + type);
+                candidates.add("LVL_100_" + tier + "_" + type);
+                candidates.add("LVL_1_" + tier + "_" + type);
+            } else if (level >= 80) {
+                candidates.add("LVL_100_" + tier + "_" + type);
+                candidates.add("LVL_1_" + tier + "_" + type);
+            } else {
+                candidates.add("LVL_1_" + tier + "_" + type);
+                candidates.add("LVL_100_" + tier + "_" + type);
+            }
+            candidates.add(type + ";" + rarityOrdinal(rawTier));
+            return List.copyOf(candidates);
         } catch (Exception e) {
-            return null;
+            return List.of();
         }
+    }
+
+    private static int extractPetLevel(String displayName) {
+        if (displayName == null || displayName.isBlank()) {
+            return -1;
+        }
+        String stripped = VisitorMessageParser.stripFormatting(displayName).trim();
+        Matcher matcher = PET_LEVEL_PATTERN.matcher(stripped);
+        if (!matcher.find()) {
+            return -1;
+        }
+        try {
+            return Integer.parseInt(matcher.group(1));
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    private static String normalizePetTier(String tier) {
+        if (tier == null || tier.isBlank()) {
+            return "LEGENDARY";
+        }
+        return tier.trim().toUpperCase(Locale.ROOT);
     }
 
     private static int rarityOrdinal(String tier) {

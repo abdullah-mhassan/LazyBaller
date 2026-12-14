@@ -22,6 +22,8 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
@@ -68,6 +70,8 @@ class MarketDataServiceTest {
 
     @Test
     void exposesExpectedEndpointConstants() {
+        assertEquals("https://hysky.de/api/auctions/lowestbins", MarketDataService.HYSKY_LOWEST_BIN_URL);
+        assertEquals("https://hysky.de/api/auctions/lowestbins/average?days=3", MarketDataService.HYSKY_AUCTION_AVERAGES_URL);
         assertEquals("https://moulberry.codes/lowestbin.json", MarketDataService.MOULBERRY_LOWEST_BIN_URL);
         assertEquals("https://moulberry.codes/auction_averages/3day.json", MarketDataService.MOULBERRY_AUCTION_AVERAGES_URL);
         assertEquals("https://api.hypixel.net/v2/skyblock/bazaar", MarketDataService.HYPIXEL_BAZAAR_URL);
@@ -104,15 +108,17 @@ class MarketDataServiceTest {
     }
 
     @Test
-    void fullFetchPopulatesSnapshotAndSavesToDisk() throws Exception {
+    void fullFetchPopulatesSnapshotFromHySkyPrimaryAndSavesToDisk() throws Exception {
         Path cacheFile = tempDir.resolve("nested/market_cache.json");
         AtomicLong clock = new AtomicLong(500_000L);
+        List<String> requestedUrls = new ArrayList<>();
 
         MarketDataService service = new MarketDataService(cacheFile, url -> {
-            if (MarketDataService.MOULBERRY_LOWEST_BIN_URL.equals(url)) {
+            requestedUrls.add(url);
+            if (MarketDataService.HYSKY_LOWEST_BIN_URL.equals(url)) {
                 return Optional.of(LBIN_JSON);
             }
-            if (MarketDataService.MOULBERRY_AUCTION_AVERAGES_URL.equals(url)) {
+            if (MarketDataService.HYSKY_AUCTION_AVERAGES_URL.equals(url)) {
                 return Optional.of(AVG_JSON);
             }
             if (MarketDataService.HYPIXEL_BAZAAR_URL.equals(url)) {
@@ -124,6 +130,14 @@ class MarketDataServiceTest {
         Optional<MarketSnapshot> result = service.refreshIfStaleAsync(60_000L, Runnable::run).get();
 
         assertTrue(result.isPresent());
+        assertEquals(
+                List.of(
+                        MarketDataService.HYSKY_LOWEST_BIN_URL,
+                        MarketDataService.HYSKY_AUCTION_AVERAGES_URL,
+                        MarketDataService.HYPIXEL_BAZAAR_URL
+                ),
+                requestedUrls
+        );
         MarketSnapshot snapshot = result.get();
         assertFalse(snapshot.stale());
         assertEquals(500_000L, snapshot.fetchedAtMillis());
@@ -137,6 +151,55 @@ class MarketDataServiceTest {
 
         assertTrue(Files.exists(cacheFile));
         assertEquals(Optional.of(snapshot), new MarketCacheStore().load(cacheFile));
+    }
+
+    @Test
+    void fallsBackToMoulberryWhenHySkyFailsOrReturnsEmpty() throws Exception {
+        Path cacheFile = tempDir.resolve("fallback/market_cache.json");
+        AtomicLong clock = new AtomicLong(600_000L);
+        List<String> requestedUrls = new ArrayList<>();
+
+        MarketDataService service = new MarketDataService(cacheFile, url -> {
+            requestedUrls.add(url);
+            if (MarketDataService.HYSKY_LOWEST_BIN_URL.equals(url)) {
+                return Optional.empty();
+            }
+            if (MarketDataService.HYSKY_AUCTION_AVERAGES_URL.equals(url)) {
+                return Optional.of("{}");
+            }
+            if (MarketDataService.MOULBERRY_LOWEST_BIN_URL.equals(url)) {
+                return Optional.of(LBIN_JSON);
+            }
+            if (MarketDataService.MOULBERRY_AUCTION_AVERAGES_URL.equals(url)) {
+                return Optional.of(AVG_JSON);
+            }
+            if (MarketDataService.HYPIXEL_BAZAAR_URL.equals(url)) {
+                return Optional.of(BAZAAR_JSON);
+            }
+            return Optional.empty();
+        }, clock::get);
+
+        Optional<MarketSnapshot> result = service.forceRefreshAsync(Runnable::run).get();
+
+        assertTrue(result.isPresent());
+        assertEquals(
+                List.of(
+                        MarketDataService.HYSKY_LOWEST_BIN_URL,
+                        MarketDataService.MOULBERRY_LOWEST_BIN_URL,
+                        MarketDataService.HYSKY_AUCTION_AVERAGES_URL,
+                        MarketDataService.MOULBERRY_AUCTION_AVERAGES_URL,
+                        MarketDataService.HYPIXEL_BAZAAR_URL
+                ),
+                requestedUrls
+        );
+        MarketSnapshot snapshot = result.get();
+        assertFalse(snapshot.stale());
+        assertEquals(OptionalDouble.of(1_800_000_000.0), snapshot.findLowestBin("HYPERION"));
+        assertEquals(Optional.of(new AuctionAverage(1_750_000_000.0, 42.0)), snapshot.findAuctionAverage("HYPERION"));
+        assertEquals(
+                Optional.of(new BazaarPrice(8_100_000.0, 7_900_000.0, 1200L, 950L)),
+                snapshot.findBazaarPrice("RECOMBOBULATOR_3000")
+        );
     }
 
     @Test
@@ -218,7 +281,7 @@ class MarketDataServiceTest {
 
         MarketDataService service = new MarketDataService(cacheFile, url -> {
             fetchCalls.incrementAndGet();
-            if (MarketDataService.MOULBERRY_LOWEST_BIN_URL.equals(url)) {
+            if (MarketDataService.HYSKY_LOWEST_BIN_URL.equals(url)) {
                 enteredFetch.countDown();
                 try {
                     releaseFetch.await(5, TimeUnit.SECONDS);
@@ -226,6 +289,9 @@ class MarketDataServiceTest {
                     Thread.currentThread().interrupt();
                 }
                 return Optional.of(LBIN_JSON);
+            }
+            if (MarketDataService.HYSKY_AUCTION_AVERAGES_URL.equals(url)) {
+                return Optional.of(AVG_JSON);
             }
             return Optional.empty();
         }, clock::get);
@@ -259,10 +325,10 @@ class MarketDataServiceTest {
         AtomicInteger calls = new AtomicInteger();
 
         MarketDataService service = new MarketDataService(cacheFile, url -> {
-            if (calls.incrementAndGet() <= 3) {
+            if (calls.incrementAndGet() <= 5) {
                 throw new IllegalStateException("boom");
             }
-            if (MarketDataService.MOULBERRY_LOWEST_BIN_URL.equals(url)) {
+            if (MarketDataService.HYSKY_LOWEST_BIN_URL.equals(url)) {
                 return Optional.of(LBIN_JSON);
             }
             return Optional.empty();

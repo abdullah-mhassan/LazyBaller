@@ -178,6 +178,89 @@ class LowballCalculatorTest {
     }
 
     @Test
+    void resolvesHySkyPetKeysByLevelAndFallsBackToMoulberry() {
+        // Level >= 180 prefers LVL_200 -> LVL_100 -> LVL_1 -> Moulberry TYPE;ORDINAL
+        SkyBlockItemData lvl200Gdrag = SkyBlockItemData.builder()
+                .displayName("§7[Lvl 200] §6Golden Dragon")
+                .skyblockId("PET")
+                .petInfoJson("{\"type\":\"GOLDEN_DRAGON\",\"exp\":210000000}")
+                .build();
+        MarketSnapshot fullHySkySnapshot = new MarketSnapshot(
+                Map.of(
+                        "LVL_200_LEGENDARY_GOLDEN_DRAGON", 1_200_000_000.0,
+                        "LVL_100_LEGENDARY_GOLDEN_DRAGON", 650_000_000.0,
+                        "LVL_1_LEGENDARY_GOLDEN_DRAGON", 550_000_000.0,
+                        "GOLDEN_DRAGON;4", 500_000_000.0
+                ),
+                Map.of("LVL_200_LEGENDARY_GOLDEN_DRAGON", new AuctionAverage(1_150_000_000.0, 8.0)),
+                Map.of(),
+                1_000L,
+                false,
+                "hysky"
+        );
+        ItemValuation lvl200Val = LowballCalculator.estimateItemValue(lvl200Gdrag, fullHySkySnapshot);
+        assertEquals(1_200_000_000L, lvl200Val.baseValue());
+        assertEquals(PriceSource.LOWEST_BIN, lvl200Val.source());
+        assertEquals(MarketRisk.CLEAN, lvl200Val.risk().risk());
+
+        // Level 100 (>= 80) prefers LVL_100 over LVL_200 and falls back to LVL_1
+        SkyBlockItemData lvl100Edrag = SkyBlockItemData.builder()
+                .displayName("§7[Lvl 100] §6Ender Dragon")
+                .skyblockId("PET")
+                .petInfoJson("{\"type\":\"ender_dragon\",\"tier\":\"LEGENDARY\"}")
+                .build();
+        MarketSnapshot lvl100Snapshot = new MarketSnapshot(
+                Map.of(
+                        "LVL_200_LEGENDARY_ENDER_DRAGON", 999_000_000.0,
+                        "LVL_100_LEGENDARY_ENDER_DRAGON", 700_000_000.0,
+                        "LVL_1_LEGENDARY_ENDER_DRAGON", 500_000_000.0,
+                        "ENDER_DRAGON;4", 450_000_000.0
+                ),
+                Map.of(),
+                Map.of(),
+                1_000L,
+                false,
+                "hysky"
+        );
+        ItemValuation lvl100Val = LowballCalculator.estimateItemValue(lvl100Edrag, lvl100Snapshot);
+        assertEquals(700_000_000L, lvl100Val.baseValue());
+
+        // Level < 80 prefers LVL_1 over LVL_100 and LVL_200
+        SkyBlockItemData lvl1Gdrag = SkyBlockItemData.builder()
+                .displayName("§7[Lvl 1] §6Golden Dragon")
+                .skyblockId("PET")
+                .petInfoJson("{\"type\":\"GOLDEN_DRAGON\",\"tier\":\"LEGENDARY\"}")
+                .build();
+        ItemValuation lvl1Val = LowballCalculator.estimateItemValue(lvl1Gdrag, fullHySkySnapshot);
+        assertEquals(550_000_000L, lvl1Val.baseValue());
+
+        // Falls back to auctionAverages when lowestBins has no matching HySky key
+        MarketSnapshot avgOnlyHySkySnapshot = new MarketSnapshot(
+                Map.of(),
+                Map.of("LVL_100_LEGENDARY_ENDER_DRAGON", new AuctionAverage(680_000_000.0, 5.0)),
+                Map.of(),
+                1_000L,
+                false,
+                "hysky-avg"
+        );
+        ItemValuation lvl100AvgVal = LowballCalculator.estimateItemValue(lvl100Edrag, avgOnlyHySkySnapshot);
+        assertEquals(680_000_000L, lvl100AvgVal.baseValue());
+        assertEquals(PriceSource.LOWEST_BIN, lvl100AvgVal.source());
+
+        // Missing LVL_* keys falls back cleanly to Moulberry TYPE;ORDINAL
+        MarketSnapshot moulberryOnlySnapshot = new MarketSnapshot(
+                Map.of("GOLDEN_DRAGON;4", 500_000_000.0),
+                Map.of(),
+                Map.of(),
+                1_000L,
+                false,
+                "moulberry"
+        );
+        ItemValuation moulberryFallbackVal = LowballCalculator.estimateItemValue(lvl1Gdrag, moulberryOnlySnapshot);
+        assertEquals(500_000_000L, moulberryFallbackVal.baseValue());
+    }
+
+    @Test
     void estimatesBazaarCommodityTimesStackCountWithCleanRisk() {
         MarketSnapshot snapshot = new MarketSnapshot(
                 Map.of("ENCHANTED_DIAMOND_BLOCK", 999_999.0),

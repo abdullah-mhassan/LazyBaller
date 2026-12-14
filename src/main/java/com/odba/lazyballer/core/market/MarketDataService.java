@@ -40,12 +40,14 @@ import java.util.function.LongSupplier;
 
 public final class MarketDataService {
 
+    public static final String HYSKY_LOWEST_BIN_URL = "https://hysky.de/api/auctions/lowestbins";
+    public static final String HYSKY_AUCTION_AVERAGES_URL = "https://hysky.de/api/auctions/lowestbins/average?days=3";
     public static final String MOULBERRY_LOWEST_BIN_URL = "https://moulberry.codes/lowestbin.json";
     public static final String MOULBERRY_AUCTION_AVERAGES_URL = "https://moulberry.codes/auction_averages/3day.json";
     public static final String HYPIXEL_BAZAAR_URL = "https://api.hypixel.net/v2/skyblock/bazaar";
 
     private static final Logger LOGGER = LoggerFactory.getLogger("lazyballer");
-    private static final Duration HTTP_TIMEOUT = Duration.ofSeconds(5);
+    private static final Duration HTTP_TIMEOUT = Duration.ofSeconds(10);
     private static final String USER_AGENT = "LazyBaller-Mod";
 
     @FunctionalInterface
@@ -109,12 +111,22 @@ public final class MarketDataService {
     private Optional<MarketSnapshot> refreshBlocking() {
         MarketSnapshot previous = currentSnapshot.get();
 
-        Map<String, Double> fetchedLowestBins = safeFetch(MOULBERRY_LOWEST_BIN_URL)
+        Map<String, Double> fetchedLowestBins = safeFetch(HYSKY_LOWEST_BIN_URL)
                 .map(MarketJsonParser::parseLowestBins)
                 .orElse(Map.of());
-        Map<String, AuctionAverage> fetchedAuctionAverages = safeFetch(MOULBERRY_AUCTION_AVERAGES_URL)
+        if (fetchedLowestBins.isEmpty()) {
+            fetchedLowestBins = safeFetch(MOULBERRY_LOWEST_BIN_URL)
+                    .map(MarketJsonParser::parseLowestBins)
+                    .orElse(Map.of());
+        }
+        Map<String, AuctionAverage> fetchedAuctionAverages = safeFetch(HYSKY_AUCTION_AVERAGES_URL)
                 .map(MarketJsonParser::parseAuctionAverages)
                 .orElse(Map.of());
+        if (fetchedAuctionAverages.isEmpty()) {
+            fetchedAuctionAverages = safeFetch(MOULBERRY_AUCTION_AVERAGES_URL)
+                    .map(MarketJsonParser::parseAuctionAverages)
+                    .orElse(Map.of());
+        }
         Map<String, BazaarPrice> fetchedBazaarPrices = safeFetch(HYPIXEL_BAZAAR_URL)
                 .map(MarketJsonParser::parseHypixelBazaar)
                 .orElse(Map.of());

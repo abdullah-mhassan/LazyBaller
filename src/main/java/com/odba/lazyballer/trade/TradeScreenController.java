@@ -245,7 +245,7 @@ public final class TradeScreenController {
                 return true;
             });
 
-            ScreenEvents.afterExtract(screen).register((s, graphics, mouseX, mouseY, partialTick) -> {
+            ScreenEvents.afterBackground(screen).register((s, graphics, mouseX, mouseY, partialTick) -> {
                 LazyBallerConfig renderConfig = LazyBallerConfig.getInstance();
                 if (!renderConfig.enabled) {
                     activeOfferChips = List.of();

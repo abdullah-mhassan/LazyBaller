@@ -87,6 +87,7 @@ public class LazyBallerClient implements ClientModInitializer {
 
     private static KeyMapping acceptKey;
     private static KeyMapping declineKey;
+    private static KeyMapping adKey;
 
     private static final VisitorPromptTracker PROMPT_TRACKER = new VisitorPromptTracker();
     private static final AdTemplateEngine AD_ENGINE = new AdTemplateEngine();
@@ -116,6 +117,10 @@ public class LazyBallerClient implements ClientModInitializer {
 
     public static KeyMapping getDeclineKey() {
         return declineKey;
+    }
+
+    public static KeyMapping getAdKey() {
+        return adKey;
     }
 
     public static MarketDataService getMarketDataService() {
@@ -156,6 +161,10 @@ public class LazyBallerClient implements ClientModInitializer {
                 "key.lazyballer.decline",
                 InputConstants.getKey("key.keyboard.f7").getValue(),
                 KEY_CATEGORY));
+        adKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.lazyballer.ad",
+                InputConstants.UNKNOWN.getValue(),
+                KEY_CATEGORY));
 
         TradeScreenController.register();
 
@@ -182,6 +191,18 @@ public class LazyBallerClient implements ClientModInitializer {
                             .then(ClientCommands.argument("amount", StringArgumentType.greedyString())
                                     .executes(context -> {
                                         updateAdBudget(StringArgumentType.getString(context, "amount"));
+                                        return Command.SINGLE_SUCCESS;
+                                    })))
+                    .then(ClientCommands.literal("min")
+                            .then(ClientCommands.argument("amount", StringArgumentType.greedyString())
+                                    .executes(context -> {
+                                        updateAdMin(StringArgumentType.getString(context, "amount"));
+                                        return Command.SINGLE_SUCCESS;
+                                    })))
+                    .then(ClientCommands.literal("rules")
+                            .then(ClientCommands.argument("text", StringArgumentType.greedyString())
+                                    .executes(context -> {
+                                        updateAdRules(StringArgumentType.getString(context, "text"));
                                         return Command.SINGLE_SUCCESS;
                                     })))
                     .then(ClientCommands.literal("focus")
@@ -465,6 +486,18 @@ public class LazyBallerClient implements ClientModInitializer {
                         });
             }
 
+            if (LazyBallerConfig.getInstance().enabled
+                    && client.player != null
+                    && client.gui != null
+                    && client.gui.screen() == null) {
+                if (adKey != null && !adKey.isUnbound() && adKey.consumeClick()) {
+                    drainAdKeyClicks();
+                    triggerAd();
+                }
+            } else {
+                drainAdKeyClicks();
+            }
+
             if (!PROMPT_TRACKER.isPending()) {
                 drainKeyClicks();
                 return;
@@ -536,6 +569,12 @@ public class LazyBallerClient implements ClientModInitializer {
         }
         while (declineKey != null && declineKey.consumeClick()) {
             // Discard queued clicks outside an active prompt
+        }
+    }
+
+    private static void drainAdKeyClicks() {
+        while (adKey != null && adKey.consumeClick()) {
+            // Discard queued clicks when disabled or a screen is open
         }
     }
 
@@ -676,6 +715,36 @@ public class LazyBallerClient implements ClientModInitializer {
             client.player.sendSystemMessage(prefix()
                     .append(Component.literal("Ad budget set to ").withStyle(ChatFormatting.GREEN))
                     .append(Component.literal(config.adBudget).withStyle(ChatFormatting.YELLOW)));
+        }
+    }
+
+    private static void updateAdMin(String rawAmount) {
+        String amount = rawAmount != null ? rawAmount.trim() : "";
+        LazyBallerConfig config = LazyBallerConfig.getInstance();
+        config.adMin = amount;
+        config.sanitize();
+        LazyBallerConfig.save();
+
+        Minecraft client = Minecraft.getInstance();
+        if (client != null && client.player != null) {
+            client.player.sendSystemMessage(prefix()
+                    .append(Component.literal("Ad min set to ").withStyle(ChatFormatting.GREEN))
+                    .append(Component.literal(config.adMin).withStyle(ChatFormatting.YELLOW)));
+        }
+    }
+
+    private static void updateAdRules(String rawText) {
+        String rules = rawText != null ? rawText.trim() : "";
+        LazyBallerConfig config = LazyBallerConfig.getInstance();
+        config.adRules = rules;
+        config.sanitize();
+        LazyBallerConfig.save();
+
+        Minecraft client = Minecraft.getInstance();
+        if (client != null && client.player != null) {
+            client.player.sendSystemMessage(prefix()
+                    .append(Component.literal("Ad rules set to ").withStyle(ChatFormatting.GREEN))
+                    .append(Component.literal(config.adRules).withStyle(ChatFormatting.YELLOW)));
         }
     }
 

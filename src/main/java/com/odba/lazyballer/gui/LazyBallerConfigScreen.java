@@ -29,6 +29,7 @@ public class LazyBallerConfigScreen extends Screen {
 
     private boolean bindingAcceptKey = false;
     private boolean bindingDeclineKey = false;
+    private boolean bindingAdKey = false;
 
     private Button enabledButton;
     private Button acceptKeyButton;
@@ -37,8 +38,11 @@ public class LazyBallerConfigScreen extends Screen {
     private Button focusModeButton;
     private Button adDeliveryButton;
     private Button adCooldownButton;
+    private Button adKeyButton;
     private EditBox budgetEditBox;
+    private EditBox minEditBox;
     private EditBox ignOverrideEditBox;
+    private EditBox rulesEditBox;
     private Button tradeSwapShieldButton;
     private Button tradeSummaryOverlayButton;
     private Button itemInspectorButton;
@@ -69,6 +73,7 @@ public class LazyBallerConfigScreen extends Screen {
         cancelPendingKeyBinding();
         this.bindingAcceptKey = false;
         this.bindingDeclineKey = false;
+        this.bindingAdKey = false;
         this.enabledButton = null;
         this.acceptKeyButton = null;
         this.declineKeyButton = null;
@@ -76,8 +81,11 @@ public class LazyBallerConfigScreen extends Screen {
         this.focusModeButton = null;
         this.adDeliveryButton = null;
         this.adCooldownButton = null;
+        this.adKeyButton = null;
         this.budgetEditBox = null;
+        this.minEditBox = null;
         this.ignOverrideEditBox = null;
+        this.rulesEditBox = null;
         this.tradeSwapShieldButton = null;
         this.tradeSummaryOverlayButton = null;
         this.itemInspectorButton = null;
@@ -166,34 +174,48 @@ public class LazyBallerConfigScreen extends Screen {
                 this.addRenderableWidget(this.visitorAlertSoundButton);
             }
             case ADS_AND_CHAT -> {
+                int colWidth = 155;
+                int colGap = 8;
+                int leftColX = centerX - (colWidth * 2 + colGap) / 2;
+                int rightColX = leftColX + colWidth + colGap;
                 int adsY = getAdsContentY();
 
                 this.focusModeButton = Button.builder(getFocusModeText(), button -> {
+                    cancelPendingKeyBinding();
                     config.focusModeEnabled = !config.focusModeEnabled;
                     button.setMessage(getFocusModeText());
-                }).bounds(centerX - buttonWidth / 2, adsY, buttonWidth, buttonHeight).build();
+                }).bounds(leftColX, adsY, colWidth, buttonHeight).build();
                 this.addRenderableWidget(this.focusModeButton);
 
                 this.adDeliveryButton = Button.builder(getAdDeliveryText(), button -> {
+                    cancelPendingKeyBinding();
                     AdDeliveryMode current = config.adDeliveryMode != null
                             ? config.adDeliveryMode
                             : AdDeliveryMode.CHAT_PREFILL;
                     config.adDeliveryMode = current.next();
                     button.setMessage(getAdDeliveryText());
-                }).bounds(centerX - buttonWidth / 2, adsY + 24, buttonWidth, buttonHeight).build();
+                }).bounds(rightColX, adsY, colWidth, buttonHeight).build();
                 this.addRenderableWidget(this.adDeliveryButton);
 
                 this.adCooldownButton = Button.builder(getAdCooldownText(), button -> {
+                    cancelPendingKeyBinding();
                     config.adCooldownSeconds = nextCooldownPreset(config.adCooldownSeconds);
                     button.setMessage(getAdCooldownText());
-                }).bounds(centerX - buttonWidth / 2, adsY + 48, buttonWidth, buttonHeight).build();
+                }).bounds(leftColX, adsY + 24, colWidth, buttonHeight).build();
                 this.addRenderableWidget(this.adCooldownButton);
+
+                this.adKeyButton = Button.builder(getAdKeyText(), button -> {
+                    cancelPendingKeyBinding();
+                    bindingAdKey = true;
+                    button.setMessage(Component.literal("> PRESS A KEY <").withStyle(ChatFormatting.YELLOW, ChatFormatting.BOLD));
+                }).bounds(rightColX, adsY + 24, colWidth, buttonHeight).build();
+                this.addRenderableWidget(this.adKeyButton);
 
                 this.budgetEditBox = new EditBox(
                         this.font,
-                        centerX - 20,
-                        adsY + 76,
-                        120,
+                        leftColX + 46,
+                        adsY + 50,
+                        109,
                         18,
                         Component.literal("Budget")
                 );
@@ -202,19 +224,45 @@ public class LazyBallerConfigScreen extends Screen {
                 this.budgetEditBox.setResponder(val -> config.adBudget = val);
                 this.addRenderableWidget(this.budgetEditBox);
 
+                this.minEditBox = new EditBox(
+                        this.font,
+                        rightColX + 30,
+                        adsY + 50,
+                        125,
+                        18,
+                        Component.literal("Min")
+                );
+                this.minEditBox.setMaxLength(32);
+                this.minEditBox.setValue(config.adMin != null ? config.adMin : "");
+                this.minEditBox.setResponder(val -> config.adMin = val);
+                this.addRenderableWidget(this.minEditBox);
+
                 this.ignOverrideEditBox = new EditBox(
                         this.font,
-                        centerX - 20,
-                        adsY + 100,
-                        120,
+                        leftColX + 46,
+                        adsY + 74,
+                        109,
                         18,
-                        Component.literal("IGN Override")
+                        Component.literal("IGN")
                 );
                 this.ignOverrideEditBox.setMaxLength(16);
                 this.ignOverrideEditBox.setHint(Component.literal("Auto").withStyle(ChatFormatting.DARK_GRAY));
                 this.ignOverrideEditBox.setValue(config.adIgnOverride != null ? config.adIgnOverride : "");
                 this.ignOverrideEditBox.setResponder(val -> config.adIgnOverride = val);
                 this.addRenderableWidget(this.ignOverrideEditBox);
+
+                this.rulesEditBox = new EditBox(
+                        this.font,
+                        rightColX + 38,
+                        adsY + 74,
+                        117,
+                        18,
+                        Component.literal("Rules")
+                );
+                this.rulesEditBox.setMaxLength(64);
+                this.rulesEditBox.setValue(config.adRules != null ? config.adRules : "");
+                this.rulesEditBox.setResponder(val -> config.adRules = val);
+                this.addRenderableWidget(this.rulesEditBox);
             }
             case TRADE_SHIELD -> {
                 int colWidth = 155;
@@ -355,7 +403,7 @@ public class LazyBallerConfigScreen extends Screen {
     }
 
     private int getAdsContentY() {
-        return Math.max(70, Math.min(82, (this.height - 150) / 2));
+        return Math.max(70, Math.min(84, (this.height - 130) / 2));
     }
 
     private static int nextCooldownPreset(int current) {
@@ -412,6 +460,32 @@ public class LazyBallerConfigScreen extends Screen {
             return true;
         }
 
+        if (this.selectedTab == ConfigTab.ADS_AND_CHAT && bindingAdKey) {
+            InputConstants.Key pressed = InputConstants.getKey(event);
+            InputConstants.Key escapeKey = InputConstants.getKey("key.keyboard.escape");
+            InputConstants.Key backspaceKey = InputConstants.getKey("key.keyboard.backspace");
+            InputConstants.Key deleteKey = InputConstants.getKey("key.keyboard.delete");
+            KeyMapping adKey = LazyBallerClient.getAdKey();
+            if (adKey != null) {
+                if (pressed.equals(backspaceKey) || pressed.equals(deleteKey)) {
+                    adKey.setKey(InputConstants.UNKNOWN);
+                    KeyMapping.resetMapping();
+                    if (this.minecraft != null && this.minecraft.options != null) {
+                        this.minecraft.options.save();
+                    }
+                } else if (!pressed.equals(escapeKey) && !pressed.equals(InputConstants.UNKNOWN)) {
+                    adKey.setKey(pressed);
+                    KeyMapping.resetMapping();
+                    if (this.minecraft != null && this.minecraft.options != null) {
+                        this.minecraft.options.save();
+                    }
+                }
+            }
+
+            cancelPendingKeyBinding();
+            return true;
+        }
+
         return super.keyPressed(event);
     }
 
@@ -424,11 +498,16 @@ public class LazyBallerConfigScreen extends Screen {
 
         if (this.selectedTab == ConfigTab.ADS_AND_CHAT) {
             int centerX = this.width / 2;
+            int colWidth = 155;
+            int colGap = 8;
+            int leftColX = centerX - (colWidth * 2 + colGap) / 2;
+            int rightColX = leftColX + colWidth + colGap;
             int adsY = getAdsContentY();
-            int labelX = centerX - 100;
             int labelOffsetY = (18 - this.font.lineHeight) / 2;
-            graphics.text(this.font, "Budget:", labelX, adsY + 76 + labelOffsetY, 0xFFE0E0E0);
-            graphics.text(this.font, "IGN Override:", labelX, adsY + 100 + labelOffsetY, 0xFFE0E0E0);
+            graphics.text(this.font, "Budget:", leftColX, adsY + 50 + labelOffsetY, 0xFFE0E0E0);
+            graphics.text(this.font, "Min:", rightColX, adsY + 50 + labelOffsetY, 0xFFE0E0E0);
+            graphics.text(this.font, "IGN:", leftColX, adsY + 74 + labelOffsetY, 0xFFE0E0E0);
+            graphics.text(this.font, "Rules:", rightColX, adsY + 74 + labelOffsetY, 0xFFE0E0E0);
         }
     }
 
@@ -448,14 +527,18 @@ public class LazyBallerConfigScreen extends Screen {
     }
 
     private void cancelPendingKeyBinding() {
-        if (bindingAcceptKey || bindingDeclineKey) {
+        if (bindingAcceptKey || bindingDeclineKey || bindingAdKey) {
             bindingAcceptKey = false;
             bindingDeclineKey = false;
+            bindingAdKey = false;
             if (this.acceptKeyButton != null) {
                 this.acceptKeyButton.setMessage(getAcceptText());
             }
             if (this.declineKeyButton != null) {
                 this.declineKeyButton.setMessage(getDeclineText());
+            }
+            if (this.adKeyButton != null) {
+                this.adKeyButton.setMessage(getAdKeyText());
             }
         }
     }
@@ -511,6 +594,14 @@ public class LazyBallerConfigScreen extends Screen {
     private Component getAdCooldownText() {
         return Component.literal("Ad Cooldown: ")
                 .append(Component.literal(config.adCooldownSeconds + "s").withStyle(ChatFormatting.YELLOW));
+    }
+
+    private Component getAdKeyText() {
+        KeyMapping adKey = LazyBallerClient.getAdKey();
+        Component keyDisplay = (adKey == null || adKey.isUnbound())
+                ? Component.literal("None").withStyle(ChatFormatting.GRAY)
+                : adKey.getTranslatedKeyMessage().copy().withStyle(ChatFormatting.YELLOW);
+        return Component.literal("Ad Key: ").append(keyDisplay);
     }
 
     private Component getTradeSwapShieldText() {

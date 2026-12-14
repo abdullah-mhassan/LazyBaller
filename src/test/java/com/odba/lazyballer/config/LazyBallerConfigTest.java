@@ -657,4 +657,53 @@ class LazyBallerConfigTest {
         assertEquals(20, loaded.offerMarginHigh);
         assertEquals(5, loaded.marketCacheTtlMinutes);
     }
+
+    @Test
+    void defaultAdTemplatesNeverStartWithLeadingSlash() {
+        LazyBallerConfig config = new LazyBallerConfig();
+
+        assertEquals(3, config.adTemplates.size());
+        assertTrue(config.adTemplates.stream().noneMatch(t -> t.trim().startsWith("/")));
+        assertEquals(
+                "Lowballing with {budget}! Min {min}, {rules} | /visit me",
+                config.adTemplates.get(2)
+        );
+    }
+
+    @Test
+    void sanitizeAutoMigratesLegacyLeadingSlashVisitTemplateInPlace() throws Exception {
+        LazyBallerConfig config = new LazyBallerConfig();
+        config.adTemplates = new ArrayList<>(List.of(
+                "Custom prefix {budget}",
+                "/visit me Lowballing with {budget}! Min {min}, {rules}",
+                "Custom suffix /visit {ign}"
+        ));
+
+        config.sanitize();
+
+        assertEquals(
+                List.of(
+                        "Custom prefix {budget}",
+                        "Lowballing with {budget}! Min {min}, {rules} | /visit me",
+                        "Custom suffix /visit {ign}"
+                ),
+                config.adTemplates
+        );
+
+        Path configPath = tempDir.resolve("legacy-ad-template.json");
+        Files.writeString(configPath, """
+                {
+                  "configVersion": 2,
+                  "adTemplates": [
+                    "/visit me Lowballing with {budget}! Min {min}, {rules}"
+                  ]
+                }
+                """, StandardCharsets.UTF_8);
+
+        LazyBallerConfig loaded = LazyBallerConfig.load(configPath);
+        assertEquals(
+                List.of("Lowballing with {budget}! Min {min}, {rules} | /visit me"),
+                loaded.adTemplates
+        );
+    }
 }

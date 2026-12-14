@@ -22,8 +22,12 @@ import com.odba.lazyballer.config.LazyBallerConfig;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.LongSupplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public final class AdTemplateEngine {
+
+    private static final Pattern VISIT_PREFIX_PATTERN = Pattern.compile("(?i)^(/visit\\s+\\S+)\\s+(.+)$");
 
     public enum Status {
         READY,
@@ -109,13 +113,35 @@ public final class AdTemplateEngine {
         String max = config != null ? nullToEmpty(config.adMax) : "";
         String rules = config != null ? nullToEmpty(config.adRules) : "";
 
-        return template
+        String formatted = template
                 .replace("{budget}", budget)
                 .replace("{purse}", budget)
                 .replace("{ign}", ign)
                 .replace("{min}", min)
                 .replace("{max}", max)
                 .replace("{rules}", rules);
+        return preventLeadingSlash(formatted);
+    }
+
+    public static String preventLeadingSlash(String message) {
+        if (message == null) {
+            return "";
+        }
+        String trimmed = message.trim();
+        if (trimmed.startsWith("/")) {
+            Matcher matcher = VISIT_PREFIX_PATTERN.matcher(trimmed);
+            if (matcher.matches()) {
+                trimmed = matcher.group(2).trim() + " | " + matcher.group(1).trim();
+            }
+            while (trimmed.startsWith("/")) {
+                int idx = 0;
+                while (idx < trimmed.length() && trimmed.charAt(idx) == '/') {
+                    idx++;
+                }
+                trimmed = trimmed.substring(idx).trim();
+            }
+        }
+        return trimmed;
     }
 
     public void reset() {

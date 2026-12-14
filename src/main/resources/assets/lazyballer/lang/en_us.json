@@ -1,5 +1,6 @@
 {
   "key.category.lazyballer.main": "LazyBaller",
   "key.lazyballer.accept": "Accept Visitor Warp",
-  "key.lazyballer.decline": "Ignore Visitor"
+  "key.lazyballer.decline": "Ignore Visitor",
+  "key.lazyballer.ad": "Trigger Lowball Ad"
 }

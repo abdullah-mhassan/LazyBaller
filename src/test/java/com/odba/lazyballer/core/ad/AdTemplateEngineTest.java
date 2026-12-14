@@ -54,9 +54,9 @@ class AdTemplateEngineTest {
         LazyBallerConfig config = new LazyBallerConfig();
         config.adIgnOverride = " AltLowballer ";
 
-        String formatted = AdTemplateEngine.formatTemplate("/visit {ign}", config, "MainAccount");
+        String formatted = AdTemplateEngine.formatTemplate("Lowballing! /visit {ign}", config, "MainAccount");
 
-        assertEquals("/visit AltLowballer", formatted);
+        assertEquals("Lowballing! /visit AltLowballer", formatted);
     }
 
     @Test
@@ -114,7 +114,7 @@ class AdTemplateEngineTest {
 
         AdTemplateEngine.AdResult second = engine.nextAd(config, "Alex");
         assertEquals(AdTemplateEngine.Status.READY, second.status());
-        assertEquals("/visit Alex buying 500m", second.message());
+        assertEquals("buying 500m | /visit Alex", second.message());
 
         AdTemplateEngine.AdResult third = engine.nextAd(config, "Alex");
         assertEquals(AdTemplateEngine.Status.READY, third.status());
@@ -207,5 +207,61 @@ class AdTemplateEngineTest {
 
         assertEquals("One", nullClockEngine.nextAd(negativeCooldownConfig, "Steve").message());
         assertEquals("Two", nullClockEngine.nextAd(negativeCooldownConfig, "Steve").message());
+    }
+
+    @Test
+    void rewritesVisitLeadingSlashTemplatesSoOutputNeverStartsWithSlash() {
+        LazyBallerConfig config = new LazyBallerConfig();
+        config.adBudget = "500m";
+        config.adMin = "5m";
+        config.adRules = "no skins/dyes";
+        config.adCooldownSeconds = 0;
+
+        String visitMeFormatted = AdTemplateEngine.formatTemplate(
+                "/visit me Lowballing with {budget}! Min {min}, {rules}",
+                config,
+                "Steve"
+        );
+        assertFalse(visitMeFormatted.startsWith("/"));
+        assertEquals("Lowballing with 500m! Min 5m, no skins/dyes | /visit me", visitMeFormatted);
+
+        String visitIgnFormatted = AdTemplateEngine.formatTemplate(
+                "  /visit {ign} Buying items!  ",
+                config,
+                "Steve"
+        );
+        assertFalse(visitIgnFormatted.startsWith("/"));
+        assertEquals("Buying items! | /visit Steve", visitIgnFormatted);
+
+        String uppercaseVisit = AdTemplateEngine.formatTemplate(
+                "/VISIT Alex Buying hyperion",
+                config,
+                "Steve"
+        );
+        assertFalse(uppercaseVisit.startsWith("/"));
+        assertEquals("Buying hyperion | /VISIT Alex", uppercaseVisit);
+
+        AdTemplateEngine engine = new AdTemplateEngine(() -> 0L);
+        config.adTemplates = List.of("/visit me Lowballing with {budget}!");
+        AdTemplateEngine.AdResult result = engine.nextAd(config, "Steve");
+        assertEquals(AdTemplateEngine.Status.READY, result.status());
+        assertFalse(result.message().startsWith("/"));
+        assertEquals("Lowballing with 500m! | /visit me", result.message());
+    }
+
+    @Test
+    void stripsArbitraryLeadingSlashesAndTrimsFormattedMessages() {
+        LazyBallerConfig config = new LazyBallerConfig();
+
+        assertEquals("say Hello world", AdTemplateEngine.formatTemplate("/say Hello world", config, "Steve"));
+        assertEquals("msg Steve hi", AdTemplateEngine.formatTemplate("///msg {ign} hi", config, "Steve"));
+        assertEquals("visit Steve", AdTemplateEngine.formatTemplate("/visit {ign}", config, "Steve"));
+        assertEquals("", AdTemplateEngine.formatTemplate("   /   ", config, "Steve"));
+        assertEquals("foo", AdTemplateEngine.formatTemplate("/ / foo", config, "Steve"));
+        assertEquals("", AdTemplateEngine.preventLeadingSlash(null));
+        assertEquals(
+                "Lowballing 500m | /visit Steve",
+                AdTemplateEngine.preventLeadingSlash("  Lowballing 500m | /visit Steve  ")
+        );
     }
 }

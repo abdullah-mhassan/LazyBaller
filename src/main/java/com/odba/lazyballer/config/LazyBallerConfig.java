@@ -77,13 +77,18 @@ public class LazyBallerConfig {
     public int offerMarginHigh = 20;
     public int marketCacheTtlMinutes = 5;
 
+    private static final String LEGACY_VISIT_AD_TEMPLATE =
+            "/visit me Lowballing with {budget}! Min {min}, {rules}";
+    private static final String FIXED_VISIT_AD_TEMPLATE =
+            "Lowballing with {budget}! Min {min}, {rules} | /visit me";
+
     private static LazyBallerConfig instance;
 
     private static List<String> defaultAdTemplates() {
         return new ArrayList<>(List.of(
                 "Lowballing {budget} purse! {rules} | Min {min} | /visit {ign}",
                 "Buying items! {budget} budget ({min}+) - {rules} -> /visit {ign}",
-                "/visit me Lowballing with {budget}! Min {min}, {rules}"
+                FIXED_VISIT_AD_TEMPLATE
         ));
     }
 
@@ -129,7 +134,9 @@ public class LazyBallerConfig {
             List<String> cleanedTemplates = new ArrayList<>();
             for (String template : adTemplates) {
                 if (template != null) {
-                    cleanedTemplates.add(template);
+                    cleanedTemplates.add(LEGACY_VISIT_AD_TEMPLATE.equals(template)
+                            ? FIXED_VISIT_AD_TEMPLATE
+                            : template);
                 }
             }
             adTemplates = cleanedTemplates;
